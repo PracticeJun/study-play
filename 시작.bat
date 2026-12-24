@@ -1,0 +1,6 @@
+@echo off
+chcp 65001 >nul
+cd /d "%~dp0"
+set PORT=5200
+node server.mjs --lan
+pause

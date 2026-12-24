@@ -1,0 +1,17 @@
+{
+  "name": "낱말놀이터",
+  "short_name": "낱말놀이터",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#BFE6CB",
+  "theme_color": "#BFE6CB",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

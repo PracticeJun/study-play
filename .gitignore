@@ -1,0 +1,6 @@
+# 가족 이야기와 작업 메모는 공개 저장소에 올리지 않는다
+CLAUDE.md
+docs/
+.claude/
+.env
+node_modules/
