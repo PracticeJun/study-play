@@ -11,6 +11,7 @@
   --talk: 'Jua', 'Noto Sans KR', 'Malgun Gothic', sans-serif;
   --emoji: 'Noto Color Emoji', 'Segoe UI Emoji', 'Apple Color Emoji', sans-serif;
 }
+[data-lang="en"] { --write: 'Andika', 'Comic Neue', 'Noto Sans KR', sans-serif; }
 [data-level="1"] { --crayon: #FFC61A; --on-crayon: #1F2D4D; }
 [data-level="2"] { --crayon: #FF8A3C; --on-crayon: #1F2D4D; }
 [data-level="3"] { --crayon: #1C74D4; --on-crayon: #FFFFFF; }
@@ -55,9 +56,20 @@ h1, h2, p { margin: 0; font-weight: 400; }
 .cell.space { background: none; border-color: transparent; }
 .cell.space::before, .cell.space::after { display: none; }
 
+/* 영어 네 줄 */
+.line { display: block; max-width: 100%; height: 52px; border: 2px solid var(--line); }
+.line.big { height: auto; max-height: 130px; }
+.compare .line.big { max-height: 110px; }
+.mine .line { height: 44px; }
+.meaning { font-size: 24px; }
+
 /* 첫 화면 */
+.tabs { display: flex; gap: 6px; margin-top: 12px; }
+.tab { flex: 1; min-height: 52px; font-size: 24px; background: var(--paper); border-radius: 10px; }
+.tab[aria-pressed="true"] { background: var(--ink); color: #fff; }
+.sample { display: inline-block; font-family: 'Andika', sans-serif; font-size: 25px; line-height: 1.3; padding: 0 10px; border: solid #8CC7A2; border-width: 2px 0; background: linear-gradient(#D5304A, #D5304A) 0 85% / 100% 2px no-repeat; }
 .home h1 { font-size: 44px; line-height: 1.1; }
-.home .ask { font-size: 22px; margin: 6px 0 18px; }
+.home .ask { font-size: 22px; margin: 14px 0 12px; }
 .levels { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .level { width: 100%; display: flex; align-items: stretch; text-align: left; background: var(--paper); border-radius: 6px 18px 18px 6px; overflow: hidden; }
 .level .num { width: 68px; flex: none; display: grid; place-items: center; background: var(--crayon); color: var(--on-crayon); font-size: 42px; }
@@ -100,12 +112,9 @@ h1, h2, p { margin: 0; font-weight: 400; }
 .btn:active { transform: translateY(2px); }
 .btn:disabled { opacity: .4; }
 
-/* 쓰는 칸 */
-.pad { --size: min(82vw, 46vh, 400px); width: var(--size); height: var(--size); position: relative; background: var(--paper); border: 4px solid var(--line); }
-.pad::before, .pad::after { content: ''; position: absolute; pointer-events: none; }
-.pad::before { left: 50%; top: 0; bottom: 0; border-left: 3px dashed var(--guide); margin-left: -1.5px; }
-.pad::after { top: 50%; left: 0; right: 0; border-top: 3px dashed var(--guide); margin-top: -1.5px; }
-.pad canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; z-index: 1; cursor: crosshair; }
+/* 쓰는 칸: 줄과 칸은 pad.js 가 그린다 */
+.pad { width: 100%; max-width: 680px; display: flex; justify-content: center; }
+.pad canvas { display: block; touch-action: none; cursor: crosshair; }
 
 /* 글자 조각과 보기 */
 .tile { min-width: 64px; min-height: 64px; padding: 6px 14px; background: var(--crayon); color: var(--on-crayon); font-family: var(--write); font-size: 34px; border-radius: 10px; }

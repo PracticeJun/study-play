@@ -2,7 +2,7 @@ import assert from 'assert';
 import { LEVELS } from '../src/levels.js';
 import {
   shuffle, pickRound, buildSteps, makeTiles, isSolved, shuffledPieces, scoreTrace,
-  starsFor, stickerCount, starsToNext, inAppBrowser,
+  starsFor, stickerCount, starsToNext, inAppBrowser, padLayout, scoreWord,
 } from '../src/logic.js';
 
 let failed = 0;
@@ -14,20 +14,28 @@ function test(name, fn) {
 function seeded(seed = 1) {
   return () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
 }
+const mask = (s) => [...s].map(Number);
 const hasBatchim = (ch) => (ch.charCodeAt(0) - 0xac00) % 28 !== 0;
-const level = (n) => LEVELS.find((l) => l.id === n);
+const KO = LEVELS.filter((l) => l.lang === 'ko');
+const EN = LEVELS.filter((l) => l.lang === 'en');
+const level = (n) => KO.find((l) => l.num === n);
+const english = (n) => EN.find((l) => l.num === n);
 const ids = (items) => items.map((i) => i.id);
 
 // --- 단계별 내용 ---
-test('단계는 1부터 8까지 있다', () => assert.deepStrictEqual(LEVELS.map((l) => l.id), [1, 2, 3, 4, 5, 6, 7, 8]));
+test('한글은 8단계, 영어는 6단계까지 있고 번호표가 겹치지 않는다', () => {
+  assert.deepStrictEqual(KO.map((l) => l.num), [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.deepStrictEqual(EN.map((l) => l.num), [1, 2, 3, 4, 5, 6]);
+  assert.strictEqual(new Set(LEVELS.map((l) => l.id)).size, LEVELS.length);
+});
 test('단계마다 문제가 10개이고 겹치지 않는다', () => {
   for (const l of LEVELS) {
     assert.strictEqual(l.items.length, 10, `${l.id}단계`);
     assert.strictEqual(new Set(ids(l.items)).size, 10, `${l.id}단계`);
   }
 });
-test('쓰는 글자는 모두 완성된 한글이다', () => {
-  for (const l of LEVELS) for (const i of l.items) assert.match(i.word, /^[가-힣]+$/, i.id);
+test('한글 단계에서 쓰는 글자는 모두 완성된 한글이다', () => {
+  for (const l of KO) for (const i of l.items) assert.match(i.word, /^[가-힣]+$/, i.id);
 });
 test('1단계에는 받침이 없다', () => {
   for (const i of level(1).items) assert.ok(![...i.word].some(hasBatchim), i.word);
@@ -44,8 +52,8 @@ test('고르기 보기는 정답과 다르고 서로도 다르다', () => {
   }
 });
 test('문장에는 빈칸으로 만들 낱말이 한 번만 들어 있다', () => {
-  for (const n of [5, 6, 7, 8]) {
-    for (const i of level(n).items) assert.strictEqual(i.sentence.split(i.word).length, 2, i.sentence);
+  for (const l of LEVELS) for (const i of l.items) {
+    if (i.sentence) assert.strictEqual(i.sentence.split(i.word).length, 2, i.sentence);
   }
 });
 test('6단계 정답이나 보기에는 쌍자음이 나온다', () => {
@@ -65,7 +73,56 @@ test('6~8단계에는 왜 그렇게 쓰는지 설명이 있다', () => {
   for (const n of [6, 7, 8]) for (const i of level(n).items) assert.ok(i.tip && i.tip.length > 5, i.word);
 });
 test('단계는 쉬움, 보통, 어려움 순서로 묶인다', () => {
-  assert.deepStrictEqual(LEVELS.map((l) => l.group), ['쉬움', '쉬움', '보통', '보통', '보통', '어려움', '어려움', '어려움']);
+  assert.deepStrictEqual(KO.map((l) => l.group), ['쉬움', '쉬움', '보통', '보통', '보통', '어려움', '어려움', '어려움']);
+});
+
+// --- 영어 ---
+test('영어 낱말은 소문자이고 우리말 뜻이 있다', () => {
+  for (const l of EN) for (const i of l.items) {
+    assert.match(i.word, /^[a-z]+$/);
+    assert.match(i.ko, /[가-힣]/, i.word);
+  }
+});
+test('영어 1, 2, 3단계는 세 글자, 네 글자, 다섯 글자다', () => {
+  for (const [n, size] of [[1, 3], [2, 4], [3, 5]]) {
+    for (const i of english(n).items) assert.strictEqual(i.word.length, size, i.word);
+  }
+});
+test('영어 6단계에는 왜 그렇게 쓰는지 설명이 있다', () => {
+  for (const i of english(6).items) assert.ok(i.tip && i.tip.length > 5, i.word);
+});
+test('영어 문장 단계는 혼자 읽기로 끝난다', () => {
+  for (const n of [5, 6]) assert.strictEqual(english(n).steps[english(n).steps.length - 1], 'read');
+});
+
+// --- 낱말을 한 번에 쓰는 칸 ---
+const shape = (...a) => { const { cols, rows } = padLayout(...a); return [cols, rows]; };
+test('폰에서 세 글자까지는 한 줄로 쓴다', () => {
+  assert.deepStrictEqual(shape(2, 344, 360), [2, 1]);
+  assert.deepStrictEqual(shape(3, 344, 360), [3, 1]);
+});
+test('폰에서 칸이 너무 작아지면 두 줄로 나눈다', () => {
+  assert.deepStrictEqual(shape(4, 344, 360), [2, 2]);
+  assert.deepStrictEqual(shape(5, 344, 360), [3, 2]);
+});
+test('넓은 화면에서는 긴 낱말도 한 줄로 쓴다', () => assert.deepStrictEqual(shape(5, 680, 500), [5, 1]));
+test('칸은 주어진 자리를 넘지 않는다', () => {
+  for (const [n, w, ht] of [[1, 344, 360], [4, 344, 360], [5, 700, 166], [3, 344, 166]]) {
+    const { cols, rows, size } = padLayout(n, w, ht);
+    assert.ok(cols * size <= w && rows * size <= ht && cols * rows >= n, [n, w, ht].join());
+  }
+});
+// 가로 8, 세로 1 그림에 글자 두 개: 앞 네 칸, 뒤 네 칸
+const two = [{ x0: 0, x1: 4, y0: 0, y1: 1 }, { x0: 4, x1: 8, y0: 0, y1: 1 }];
+const word = (ink) => scoreWord({ guide: mask('01100110'), near: mask('11111111'), ink: mask(ink), wide: mask(ink) }, 8, two);
+test('두 글자를 다 쓰면 통과한다', () => assert.deepStrictEqual(word('01100110'), { ok: true, strayed: false, weak: [] }));
+test('덜 쓴 글자가 몇 번째인지 알려준다', () => {
+  assert.deepStrictEqual(word('01100000'), { ok: false, strayed: false, weak: [1] });
+  assert.deepStrictEqual(word('00000000'), { ok: false, strayed: false, weak: [0, 1] });
+});
+test('글씨 밖에 많이 쓰면 통과하지 못한다', () => {
+  const r = scoreWord({ guide: mask('01000100'), near: mask('01000100'), ink: mask('11111111'), wide: mask('11111111') }, 8, two);
+  assert.deepStrictEqual(r, { ok: false, strayed: true, weak: [] });
 });
 
 // --- 한 판 고르기 ---
@@ -117,7 +174,6 @@ test('조각이 모두 제자리면 다 맞춘 것이다', () => {
 });
 
 // --- 따라쓰기 판정: guide 글씨, near 글씨 둘레, ink 쓴 선, wide 넓게 본 쓴 선 ---
-const mask = (s) => [...s].map(Number);
 test('글씨를 따라 쓰면 통과한다', () => {
   assert.ok(scoreTrace({ guide: mask('0110'), near: mask('1111'), ink: mask('0110'), wide: mask('1111') }).ok);
 });
