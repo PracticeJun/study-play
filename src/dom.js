@@ -13,7 +13,7 @@ export function h(tag, attrs = {}, ...children) {
 export const emoji = (pic, cls = 'pic') => h('div', { class: `emoji ${cls}`, 'aria-hidden': 'true' }, pic);
 
 /** 공책 칸. 글자 대신 손글씨 그림 주소를 주면 그림을 넣는다. */
-export const cells = (list, cls = '') => h('div', { class: `cells ${cls}` }, list.map((c) =>
+export const cells = (list, cls = '') => h('div', { class: `cells ${cls}`, style: `--n:${list.length}` }, list.map((c) =>
   h('span', { class: c === ' ' ? 'cell space' : 'cell' },
     c.startsWith('data:') ? h('img', { src: c, alt: '' }) : h('span', {}, c))));
 

@@ -1,9 +1,17 @@
 import assert from 'assert';
+import fs from 'fs';
 import { LEVELS } from '../src/levels.js';
 import {
   shuffle, pickRound, buildSteps, makeTiles, isSolved, shuffledPieces, scoreTrace,
   starsFor, stickerCount, starsToNext, inAppBrowser, padLayout, scoreWord,
 } from '../src/logic.js';
+import { parseList, listLevel, packList, unpackList } from '../src/lists.js';
+import { fontFiles } from '../src/offline.js';
+import { appFiles, stampOf, readStamp } from '../tools/stamp.mjs';
+
+// 브라우저에만 있는 함수라 Node 에서는 같은 일을 하는 것으로 채운다
+if (!globalThis.btoa) globalThis.btoa = (s) => Buffer.from(s, 'binary').toString('base64');
+if (!globalThis.atob) globalThis.atob = (s) => Buffer.from(s, 'base64').toString('binary');
 
 let failed = 0;
 function test(name, fn) {
@@ -28,11 +36,15 @@ test('한글은 8단계, 영어는 6단계까지 있고 번호표가 겹치지 �
   assert.deepStrictEqual(EN.map((l) => l.num), [1, 2, 3, 4, 5, 6]);
   assert.strictEqual(new Set(LEVELS.map((l) => l.id)).size, LEVELS.length);
 });
-test('단계마다 문제가 10개이고 겹치지 않는다', () => {
+test('단계마다 문제가 20개이고 겹치지 않는다', () => {
   for (const l of LEVELS) {
-    assert.strictEqual(l.items.length, 10, `${l.id}단계`);
-    assert.strictEqual(new Set(ids(l.items)).size, 10, `${l.id}단계`);
+    assert.strictEqual(l.items.length, 20, `${l.id}단계`);
+    assert.strictEqual(new Set(ids(l.items)).size, 20, `${l.id}단계`);
+    assert.strictEqual(new Set(l.items.map((i) => i.word)).size, 20, `${l.id}단계 낱말`);
   }
+});
+test('낱말마다 그림이 있다', () => {
+  for (const l of LEVELS) for (const i of l.items) assert.match(i.pic, /\p{Extended_Pictographic}/u, i.id);
 });
 test('한글 단계에서 쓰는 글자는 모두 완성된 한글이다', () => {
   for (const l of KO) for (const i of l.items) assert.match(i.word, /^[가-힣]+$/, i.id);
@@ -219,12 +231,87 @@ test('문장 단계에는 낱말마다 끝에 혼자 읽기가 있다', () => {
   for (const n of [5, 6, 7, 8]) assert.strictEqual(level(n).steps[level(n).steps.length - 1], 'read', String(n));
 });
 
+// --- 받아쓰기 낱말 직접 넣기 ---
+const parsed = (text) => parseList(text).items.map((i) => i.word);
+test('한 줄에 하나씩 읽고 빈 줄과 겹친 줄은 뺀다', () => {
+  assert.deepStrictEqual(parsed('사과\n\n  바다 \r\n사과\n'), ['사과', '바다']);
+});
+test('급수표에 붙은 번호를 뗀다', () => {
+  assert.deepStrictEqual(parsed('1. 맑은 하늘\n2) 넓은 바다\n(3) 푸른 산\n④ 깊은 강\n10.높은 산'),
+    ['맑은 하늘', '넓은 바다', '푸른 산', '깊은 강', '높은 산']);
+});
+test('번호가 아닌 숫자는 떼지 않는다', () => assert.deepStrictEqual(parsed('3마리\n10살이에요.'), ['3마리', '10살이에요.']));
+test('쉼표로 낱말을 세 개 이상 늘어놓으면 나누고, 문장의 쉼표는 그대로 둔다', () => {
+  assert.deepStrictEqual(parsed('사과, 버스, 기차'), ['사과', '버스', '기차']);
+  assert.deepStrictEqual(parsed('네, 좋아요.\n산, 들, 바다로 가요.'), ['네, 좋아요.', '산, 들, 바다로 가요.']);
+});
+test('문장은 띄어 쓴 낱말마다 나누어 쓰고 문장 부호는 쓰지 않는다', () => {
+  const [a, b, c] = parseList("하늘이 맑습니다.\nLet's go!\n“와!” 하고 웃어요").items;
+  assert.deepStrictEqual(a.parts, ['하늘이', '맑습니다']);
+  assert.deepStrictEqual(b.parts, ["Let's", 'go']);
+  assert.deepStrictEqual(c.parts, ['와', '하고', '웃어요']);
+});
+test('줄마다 한글인지 영어인지 알아낸다', () => {
+  assert.deepStrictEqual(parseList('사과\napple\nTV를 봐요').items.map((i) => i.lang), ['ko', 'en', 'ko']);
+});
+test('쓸 글자가 없는 줄은 빼고, 너무 긴 줄은 뺐다고 알려준다', () => {
+  const r = parseList(`...\n사과\n${'가'.repeat(13)}\n${'가나 '.repeat(25)}`);
+  assert.deepStrictEqual(r.items.map((i) => i.word), ['사과']);
+  assert.strictEqual(r.tooLong, 2);
+  assert.strictEqual(parseList('My favorite food is strawberry ice cream.').items.length, 1);
+});
+test('30개까지만 넣고 넘친 수를 알려준다', () => {
+  const r = parseList(Array.from({ length: 33 }, (_, n) => `낱말${n}`).join('\n'));
+  assert.deepStrictEqual([r.items.length, r.over], [30, 3]);
+});
+test('아는 낱말에는 그림이 붙는다', () => {
+  assert.strictEqual(parseList('사과').items[0].pic, '🍎');
+  assert.strictEqual(parseList('민들레 홀씨').items[0].pic, undefined);
+});
+const mine = { id: 'my1', name: '1급', text: '하늘\n바다' };
+test('연습은 보고 쓰고, 시험은 듣고 쓴다', () => {
+  const practice = listLevel(mine, 'practice'), exam = listLevel(mine, 'exam');
+  assert.deepStrictEqual(practice.steps, ['meet', 'trace']);
+  assert.deepStrictEqual(exam.steps, ['write']);
+  assert.notStrictEqual(practice.id, exam.id); // 연습한 것이 시험에서 뒤로 밀리지 않게 기록을 따로 둔다
+  assert.deepStrictEqual(buildSteps(exam, exam.items).map((s) => s.kind), ['write', 'write']);
+});
+test('보낸 링크를 열면 같은 낱말이 나온다', () => {
+  const code = packList({ name: '1학기 3급', text: '맑은 하늘\napple 🍎' });
+  assert.match(code, /^[A-Za-z0-9_-]+$/);
+  assert.deepStrictEqual(unpackList(code), { name: '1학기 3급', text: '맑은 하늘\napple 🍎' });
+});
+test('잘리거나 엉뚱한 링크는 받지 않는다', () => {
+  const code = packList(mine);
+  for (const bad of ['', '!!!', code.slice(0, -5), btoa('{"a":1}'), btoa('["이름만"]'.replace(/[^\x00-\x7f]/g, 'x'))]) {
+    assert.strictEqual(unpackList(bad), null, bad);
+  }
+});
+
 // --- 메신저 안에서 열었는지 ---
 test('카카오톡과 다른 앱 안의 브라우저를 구분한다', () => {
   assert.strictEqual(inAppBrowser('Mozilla/5.0 (Linux; Android 14; SM-S911N; wv) Chrome/130 Mobile Safari/537.36;KAKAOTALK 2510'), 'kakao');
   assert.strictEqual(inAppBrowser('Mozilla/5.0 (Linux; Android 14; SM-S911N; wv) Chrome/130 Mobile Instagram 300'), 'other');
   assert.strictEqual(inAppBrowser('Mozilla/5.0 (Linux; Android 10; K) Chrome/130.0.0.0 Mobile Safari/537.36'), null);
   assert.strictEqual(inAppBrowser('Mozilla/5.0 (Linux; Android 14; SM-S911N) SamsungBrowser/27.0 Chrome/125 Mobile Safari/537.36'), null);
+});
+
+// --- 인터넷 없이 열기 ---
+test('담아 둘 파일에 화면을 여는 데 필요한 파일이 다 있다', () => {
+  const files = appFiles();
+  for (const f of ['./', 'style.css', 'icon.svg', 'manifest.webmanifest']) assert.ok(files.includes(f), f);
+  for (const f of fs.readdirSync('src')) assert.ok(files.includes(`src/${f}`), f);
+  assert.deepStrictEqual(readStamp().files, files, '"npm run stamp" 을 실행하세요');
+});
+test('파일을 고치면 도장도 새로 찍었다', () => {
+  assert.strictEqual(readStamp().version, stampOf(), '"npm run stamp" 을 실행하세요');
+});
+test('쓰는 글자가 든 글꼴 조각만 고른다', () => {
+  const face = (url, range) => `@font-face { font-family: 'A'; src: url(${url}) format('woff2'); unicode-range: ${range}; }`;
+  const css = [face('https://f/a.woff2', 'U+0-7F'), face('https://f/b.woff2', 'U+ac00, U+ac04-ac07'), face('https://f/c.woff2', 'U+d55c')].join('\n');
+  assert.deepStrictEqual(fontFiles(css, 'x가'), ['https://f/a.woff2', 'https://f/b.woff2']);
+  assert.deepStrictEqual(fontFiles(css, '각'), []);
+  assert.deepStrictEqual(fontFiles(css, '갅'), ['https://f/b.woff2']);
 });
 
 console.log(failed ? `\n${failed}개 실패` : '\n모두 통과');

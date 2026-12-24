@@ -35,9 +35,9 @@ export function buildSteps(level, items) {
   const steps = [];
   for (const item of items) {
     for (const kind of level.steps) steps.push({ kind, item });
-    if (level.puzzle.every) steps.push({ kind: 'puzzle', item });
+    if (level.puzzle?.every) steps.push({ kind: 'puzzle', item });
   }
-  if (!level.puzzle.every) steps.push({ kind: 'puzzle', item: items[items.length - 1] });
+  if (level.puzzle && !level.puzzle.every) steps.push({ kind: 'puzzle', item: items[items.length - 1] });
   return steps;
 }
 

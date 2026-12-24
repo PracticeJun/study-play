@@ -9,12 +9,14 @@ import { createPuzzle } from './puzzle.js';
 import { createColoring, PICTURES } from './coloring.js';
 import { cheer, effects } from './cheer.js';
 import { createBoard, STICKERS } from './stickers.js';
+import { keepOffline } from './offline.js';
+import { parseList, listLevel, packList, unpackList, cleanName } from './lists.js';
 
 const app = document.getElementById('app');
 const KEY = 'study-play';
 
 function load() {
-  const empty = { lang: 'ko', last: null, levels: {}, stars: 0, board: {}, sound: true };
+  const empty = { lang: 'ko', last: null, levels: {}, stars: 0, board: {}, sound: true, lists: [] };
   try { return { ...empty, ...JSON.parse(localStorage.getItem(KEY)) }; }
   catch { return empty; }
 }
@@ -35,14 +37,25 @@ function show(level, ...children) {
 const button = (label, onclick, cls = '') => h('button', { class: `btn ${cls}`, onclick }, label);
 const listen = (text, lang) => button('🔊 다시 듣기', () => say(text, lang));
 
-/** 맞는 글씨와 아이가 쓴 글씨. 한글은 칸마다, 영어는 네 줄 위에 한 번에 보여 준다. */
+/** 맞는 글씨와 아이가 쓴 글씨. 한글은 칸마다, 영어는 네 줄 위에 보여 준다. 문장이면 낱말마다 나눈다. */
+const partsOf = (item) => item.parts ?? [item.word];
 const line = (src, word, cls) => h('img', { class: `line ${cls}`, src, alt: word });
-const printed = (item, cls = '') => (item.lang === 'en' ? line(printedEnglish(item.word), item.word, cls) : cells([...item.word], cls));
-const written = (item, images, cls = '') => (item.lang === 'en' ? line(images[0], item.word, cls) : cells(images, cls));
+const together = (list) => (list.length > 1 ? h('div', { class: 'words' }, list) : list[0]);
+const printed = (item, cls = '') => together(partsOf(item).map((part) =>
+  (item.lang === 'en' ? line(printedEnglish(part), part, cls) : cells([...part], cls))));
+const written = (item, images, cls = '') => together(images.map((list, i) =>
+  (item.lang === 'en' ? line(list[0], partsOf(item)[i], cls) : cells(list, cls))));
+const picture = (item, cls) => (item.pic ? emoji(item.pic, cls) : '');
 const meaning = (item) => (item.ko ? h('p', { class: 'meaning' }, item.ko) : '');
 
 // ---------- 첫 화면 ----------
+let outdated = false; // 새 버전이 준비되면 첫 화면으로 돌아올 때 바꾼다
+let askInstall = null;
+const installButton = h('button', { class: 'sound', hidden: true, onclick: async () => { installButton.hidden = true; await askInstall.prompt(); } }, '홈 화면에 앱으로 넣기');
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); askInstall = e; installButton.hidden = false; });
+
 function home() {
+  if (outdated) return location.reload();
   const notice = h('div');
   const levels = LEVELS.filter((l) => l.lang === saved.lang);
   const tab = (lang, label) => h('button', {
@@ -51,9 +64,10 @@ function home() {
   show(null, h('div', { class: 'home' },
     h('div', { class: 'titlebar' }, h('h1', {}, '낱말놀이터'),
       h('button', { class: 'stars', 'aria-label': `별 ${saved.stars}개, 스티커판 열기`, onclick: stickerBoard }, `⭐ ${saved.stars}`)),
+    myLists(),
     h('div', { class: 'tabs' }, tab('ko', '한글'), tab('en', 'English')),
-    h('p', { class: 'ask' }, '몇 단계로 할까요?'),
     notice,
+    h('p', { class: 'ask' }, '몇 단계로 할까요?'),
     [...new Set(levels.map((l) => l.group))].map((group) => h('section', { class: 'group' },
       h('h2', {}, group),
       h('ul', { class: 'levels' }, levels.filter((l) => l.group === group).map((level) => h('li', {},
@@ -65,14 +79,10 @@ function home() {
     h('section', { class: 'free' },
       h('h2', {}, '그냥 놀기'),
       h('div', {}, button('🖍️ 색칠', pickPicture), button('🧩 퍼즐', pickPuzzle), button('🦄 스티커', stickerBoard))),
-    h('button', { class: 'sound', onclick: toggleSound }, saved.sound ? '박수 소리 끄기' : '박수 소리 켜기')));
-  const inApp = inAppBrowser(navigator.userAgent);
-  if (inApp) {
-    notice.append(h('div', { class: 'notice' }, inApp === 'kakao'
-      ? [h('p', {}, '카카오톡 안에서는 소리가 안 나올 수 있어요.'), button('크롬이나 삼성 인터넷으로 열기', openOutside)]
-      : h('p', {}, '이 앱 안에서는 소리가 안 나올 수 있어요. 메뉴에서 "다른 브라우저로 열기"를 눌러 주세요.')));
-    return;
-  }
+    h('div', { class: 'settings' },
+      h('button', { class: 'sound', onclick: toggleSound }, saved.sound ? '박수 소리 끄기' : '박수 소리 켜기'), installButton)));
+  const inApp = inAppNotice();
+  if (inApp) return notice.append(inApp);
   const name = saved.lang === 'en' ? '영어' : '한국어';
   voiceMissing(saved.lang).then((missing) => {
     if (missing) notice.replaceChildren(h('p', { class: 'notice' },
@@ -80,6 +90,13 @@ function home() {
   });
 }
 
+function inAppNotice() {
+  const inApp = inAppBrowser(navigator.userAgent);
+  if (!inApp) return null;
+  return h('div', { class: 'notice' }, inApp === 'kakao'
+    ? [h('p', {}, '카카오톡 안에서는 소리가 안 나올 수 있어요.'), button('크롬이나 삼성 인터넷으로 열기', openOutside)]
+    : h('p', {}, '이 앱 안에서는 소리가 안 나올 수 있어요. 메뉴에서 "다른 브라우저로 열기"를 눌러 주세요.'));
+}
 function openOutside() {
   location.href = `kakaotalk://web/openExternal?url=${encodeURIComponent(location.href)}`;
 }
@@ -89,6 +106,119 @@ function toggleSound(e) {
   e.currentTarget.textContent = saved.sound ? '박수 소리 끄기' : '박수 소리 켜기';
   if (saved.sound) cheer('big');
 }
+
+// ---------- 받아쓰기 낱말 직접 넣기 ----------
+const NEW_LIST = '학교 받아쓰기 넣기';
+function myLists() {
+  return h('section', { class: 'my' },
+    saved.lists.length ? h('ul', { class: 'levels' }, saved.lists.map((list) => h('li', {},
+      h('button', { class: 'level', 'data-level': 'my', onclick: () => openList(list) },
+        h('span', { class: 'num', 'aria-hidden': 'true' }, '가'),
+        h('span', { class: 'body' },
+          h('span', { class: 'name' }, list.name, String(saved.last).startsWith(`${list.id}-`) && h('span', { class: 'last' }, '지난번')),
+          h('span', { class: 'few' }, parseList(list.text).items.map((i) => i.word).join(' / '))))))) : '',
+    h('button', { class: 'add', onclick: () => editList() }, `+ ${NEW_LIST}`));
+}
+
+function openList(list) {
+  const { items } = parseList(list.text);
+  const note = h('div', { class: 'note' });
+  const erase = button('지우기', () => {
+    if (erase.dataset.sure) {
+      saved.lists = saved.lists.filter((l) => l !== list);
+      for (const mode of ['practice', 'exam']) delete saved.levels[listLevel(list, mode).id];
+      save();
+      return home();
+    }
+    erase.dataset.sure = '1';
+    erase.textContent = '정말 지울까요?';
+  }, 'plain');
+  show(null, freeTop('처음으로', home), h('div', { class: 'stage' },
+    h('h1', { class: 'title' }, list.name),
+    wordList(items),
+    h('div', { class: 'row' },
+      button('보고 쓰기 연습', () => startRound(listLevel(list, 'practice'))),
+      button('듣고 쓰기 시험', () => startRound(listLevel(list, 'exam')), 'go')),
+    note,
+    h('div', { class: 'row' }, button('고치기', () => editList(list), 'plain'),
+      button('링크로 보내기', () => sendList(list, note), 'plain'), erase)));
+}
+const wordList = (items) => h('ol', { class: 'wordlist' }, items.map((i) => h('li', {}, i.word)));
+
+function editList(list) {
+  const name = h('input', { type: 'text', maxlength: 20, id: 'list-name', placeholder: `받아쓰기 ${saved.lists.length + 1}` });
+  const text = h('textarea', { id: 'list-text', rows: 9, maxlength: 3000, placeholder: '맑은 하늘\n바람이 붑니다.\n친구와 놀아요.' });
+  name.value = list?.name ?? '';
+  text.value = list?.text ?? '';
+  const count = h('p', { class: 'count', 'aria-live': 'polite' });
+  const recount = () => {
+    const { items, tooLong, over } = parseList(text.value);
+    count.textContent = [
+      items.length ? `${items.length}개를 찾았어요` : '아직 낱말이 없어요',
+      tooLong && `너무 긴 ${tooLong}줄은 빠져요`,
+      over && `30개까지 넣을 수 있어서 ${over}개는 빠져요`,
+    ].filter(Boolean).join('. ');
+    done.disabled = !items.length;
+  };
+  const done = button('저장하기', () => {
+    const next = { id: list?.id ?? newListId(), name: cleanName(name.value) || name.placeholder, text: text.value };
+    if (list) Object.assign(list, next); else saved.lists.push(next);
+    save();
+    openList(list ?? next);
+  }, 'go');
+  text.addEventListener('input', recount);
+  show(null, freeTop('그만두기', () => (list ? openList(list) : home())), h('div', { class: 'form' },
+    h('h1', { class: 'title' }, list ? '받아쓰기 고치기' : NEW_LIST),
+    h('label', { for: 'list-name' }, '이름'), name,
+    h('label', { for: 'list-text' }, '낱말이나 문장을 한 줄에 하나씩 적어요'), text,
+    h('p', { class: 'help' }, '급수표를 붙여 넣어도 돼요. 앞에 붙은 번호는 알아서 빼요. 영어도 돼요.'),
+    count, done));
+  recount();
+}
+const newListId = () => `my${Date.now().toString(36)}`;
+
+async function sendList(list, note) {
+  const url = `${location.origin}${location.pathname}#w=${packList(list)}`;
+  if (navigator.share) {
+    try { return await navigator.share({ title: `낱말놀이터 ${list.name}`, url }); }
+    catch (e) { if (e.name === 'AbortError') return; /* 보내기 창이 막힌 기기에서는 아래처럼 복사한다 */ }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    note.replaceChildren(h('p', {}, '링크를 복사했어요. 메신저에 붙여 넣어 보내세요.'));
+  } catch {
+    const box = h('textarea', { rows: 3, readonly: true, 'aria-label': '보낼 링크' });
+    box.value = url;
+    note.replaceChildren(h('p', {}, '이 링크를 복사해서 보내세요.'), box);
+    box.select();
+  }
+}
+
+/** 받은 링크로 열었으면 넣을지 물어본다. 묻지 않았으면 false */
+function receiveList() {
+  const code = /^#w=(.*)$/.exec(location.hash)?.[1];
+  if (code === undefined) return false;
+  const got = unpackList(code);
+  const leave = () => { history.replaceState(null, '', location.pathname + location.search); home(); };
+  if (!got) {
+    show(null, h('div', { class: 'stage' }, h('h1', { class: 'title' }, '낱말을 읽지 못했어요'),
+      h('p', {}, '링크가 잘린 것 같아요. 보낸 분께 다시 보내 달라고 해 주세요.'), button('처음으로', leave, 'go')));
+    return true;
+  }
+  const same = saved.lists.find((l) => l.name === got.name && l.text === got.text);
+  const add = () => {
+    const list = same ?? { id: newListId(), name: got.name || `받아쓰기 ${saved.lists.length + 1}`, text: got.text };
+    if (!same) { saved.lists.push(list); save(); }
+    leave();
+    openList(list);
+  };
+  show(null, h('div', { class: 'stage' }, inAppNotice() ?? '',
+    h('h1', { class: 'title' }, '받아쓰기가 왔어요'), h('p', {}, got.name),
+    wordList(parseList(got.text).items),
+    h('div', { class: 'row' }, button('안 넣을래요', leave), button(same ? '이미 있어요. 열기' : '넣기', add, 'go'))));
+  return true;
+}
+window.addEventListener('hashchange', receiveList);
 
 // ---------- 스티커판 ----------
 function stickerBoard() {
@@ -108,7 +238,10 @@ async function startRound(level) {
   const items = pickRound(level.items, progress);
   const steps = buildSteps(level, items);
   const here = screen;
-  await fontsReady(items.map((i) => i.word).join(''), level.lang);
+  await Promise.all(['ko', 'en'].map((lang) => {
+    const text = items.filter((i) => i.lang === lang).map((i) => i.word).join('');
+    return text && fontsReady(text, lang);
+  }));
   if (here !== screen) return; // 기다리는 동안 다른 곳을 눌렀다
   const mine = new Map(); // 낱말마다 아이가 쓴 글씨
   const hard = new Set();
@@ -147,11 +280,11 @@ async function startRound(level) {
     showStars();
     const { kind, item } = after;
     const stage = h('div', { class: 'stage' });
-    show(level,
+    show({ num: level.num, lang: item.lang },
       h('div', { class: 'top' },
         h('button', { class: 'quit', onclick: home }, '그만하기'),
         counter,
-        cells(items.map((i) => (done.has(i) ? i.pic : i === item ? '✏️' : '')))),
+        cells(items.map((i) => (done.has(i) ? i.pic ?? '⭐' : i === item ? '✏️' : '')))),
       stage);
     STEPS[kind]({ level, item, stage, next, reward, markHard: () => hard.add(item), keep: (images) => mine.set(item, images) });
   }
@@ -161,71 +294,91 @@ async function startRound(level) {
 const STEPS = {
   // 듣고 따라 말하기
   meet({ item, stage, next }) {
-    stage.append(emoji(item.pic), printed(item, 'big'), meaning(item),
+    stage.append(picture(item), item.parts ? h('p', { class: 'reading' }, item.word) : printed(item, 'big'), meaning(item),
       h('p', { class: 'guide' }, '듣고 큰 소리로 말해요'),
       h('div', { class: 'row' }, listen(item.word, item.lang), button('말했어요', next, 'go')));
     say(item.word, item.lang);
   },
 
-  // 흐린 글씨 따라쓰기. 낱말을 한 번에 쓴다.
+  // 흐린 글씨 따라쓰기. 낱말을 한 번에 쓴다. 문장이면 낱말마다 차례로 쓴다.
   trace({ item, stage, next, reward, markHard, keep }) {
-    let tries = 0;
+    const parts = partsOf(item), images = [];
     const hint = '흐린 글씨를 따라 써요';
-    const pad = createPad({ word: item.word, lang: item.lang, guide: true });
-    const guide = h('p', { class: 'guide' }, hint);
-    const check = () => {
-      if (pad.empty) { guide.textContent = '손가락으로 써 보세요'; return replay(pad.el, 'shake'); }
-      const { ok, strayed } = pad.check();
-      if (!ok && ++tries < 3) {
-        guide.textContent = strayed ? '글씨 밖으로 나간 선을 지워 볼까요?' : '노란 곳을 더 써 볼까요?';
-        return replay(pad.el, 'shake');
-      }
-      if (!ok) markHard();
-      const images = pad.toImages();
-      keep(images);
-      reward({ missed: tries > 0 });
-      stage.replaceChildren(emoji(item.pic), h('div', { class: 'pop' }, written(item, images, 'big')), meaning(item),
-        h('p', { class: 'guide' }, '내가 쓴 글씨예요!'), button('다음', next, 'go'));
-      say(item.word, item.lang);
+    let missed = false;
+    const begin = () => {
+      let tries = 0;
+      const pad = createPad({ word: parts[images.length], lang: item.lang, guide: true });
+      const guide = h('p', { class: 'guide' }, hint);
+      const check = () => {
+        if (pad.empty) { guide.textContent = '손가락으로 써 보세요'; return replay(pad.el, 'shake'); }
+        const { ok, strayed } = pad.check();
+        if (!ok) missed = true;
+        if (!ok && ++tries < 3) {
+          guide.textContent = strayed ? '글씨 밖으로 나간 선을 지워 볼까요?' : '노란 곳을 더 써 볼까요?';
+          return replay(pad.el, 'shake');
+        }
+        if (!ok) markHard();
+        images.push(pad.toImages());
+        if (images.length < parts.length) return begin();
+        keep(images);
+        reward({ missed });
+        stage.replaceChildren(picture(item), h('div', { class: 'pop' }, written(item, images, 'big')), meaning(item),
+          h('p', { class: 'guide' }, '내가 쓴 글씨예요!'), button('다음', next, 'go'));
+        say(item.word, item.lang);
+      };
+      stage.replaceChildren(h('div', { class: 'row' }, picture(item, 'pic small'), meaning(item), whereNow(item, images, true)), pad.el, guide,
+        h('div', { class: 'row tools' },
+          button('지우기', () => { pad.undo(); guide.textContent = hint; }),
+          button('모두 지우기', () => { pad.clear(); guide.textContent = hint; }),
+          button('다 썼어요', check, 'go')));
+      pad.fit();
+      if (parts.length > 1) say(parts[images.length], item.lang);
     };
-    stage.append(h('div', { class: 'row' }, emoji(item.pic, 'pic small'), meaning(item)), pad.el, guide,
-      h('div', { class: 'row tools' },
-        button('지우기', () => { pad.undo(); guide.textContent = hint; }),
-        button('모두 지우기', () => { pad.clear(); guide.textContent = hint; }),
-        button('다 썼어요', check, 'go')));
-    pad.fit();
+    begin();
   },
 
-  // 소리를 듣고 빈칸에 쓰기. 낱말을 한 번에 쓴다.
+  // 소리를 듣고 빈칸에 쓰기. 낱말을 한 번에 쓴다. 문장이면 낱말마다 차례로 쓴다.
   write({ item, stage, next, reward, markHard, keep, retried = false }) {
     const sound = item.sentence ?? item.word;
-    const pad = createPad({ word: item.word, lang: item.lang });
-    const guide = h('p', { class: 'guide' }, item.sentence ? '빈칸에 들어갈 말을 써요' : '듣고 써요');
-    const peek = async () => {
-      markHard();
-      pad.showGhost(true);
-      await wait(1500);
-      pad.showGhost(false);
+    const parts = partsOf(item), images = [];
+    const begin = () => {
+      const part = parts[images.length];
+      const pad = createPad({ word: part, lang: item.lang });
+      const guide = h('p', { class: 'guide' }, item.sentence ? '빈칸에 들어갈 말을 써요' : '듣고 써요');
+      const peek = async () => {
+        markHard();
+        pad.showGhost(true);
+        await wait(1500);
+        pad.showGhost(false);
+      };
+      const check = () => {
+        if (pad.empty) { guide.textContent = '손가락으로 써 보세요'; return replay(pad.el, 'shake'); }
+        images.push(pad.toImages());
+        if (images.length < parts.length) begin(); else compare();
+      };
+      stage.replaceChildren(
+        item.sentence ? blankSentence(item) : picture(item, 'pic small'), meaning(item), whereNow(item, images, false),
+        pad.el, guide,
+        h('div', { class: 'row tools' },
+          parts.length > 1 ? [button('🔊 전체', () => say(sound, item.lang)), button('🔊 낱말', () => say(part, item.lang))]
+            : button('🔊 듣기', () => say(sound, item.lang)),
+          button('살짝 보기', peek)),
+        h('div', { class: 'row tools' }, button('지우기', () => pad.undo()), button('모두 지우기', () => pad.clear()), button('다 썼어요', check, 'go')));
+      pad.fit();
+      say(images.length ? part : sound, item.lang);
     };
     const compare = () => {
-      if (pad.empty) { guide.textContent = '손가락으로 써 보세요'; return replay(pad.el, 'shake'); }
-      const images = pad.toImages();
       stage.replaceChildren(
         h('div', { class: 'compare' }, h('p', {}, '내가 쓴 글씨'), written(item, images, 'big')),
-        h('div', { class: 'compare' }, h('p', {}, '맞는 글씨'), printed(item, 'big')),
+        h('div', { class: 'compare' }, h('p', {}, '맞는 글씨'), printed(item, 'big'),
+          parts.join(' ') !== item.word && h('p', { class: 'sentence' }, item.word)),
         h('p', { class: 'guide' }, retried ? '똑같이 썼나요?' : '다르면 다시 써요. 별을 하나 더 받아요!'),
         h('div', { class: 'row' },
-          button('다시 쓸래요', () => { markHard(); stage.replaceChildren(); STEPS.write({ item, stage, next, reward, markHard, keep, retried: true }); }),
+          button('다시 쓸래요', () => { markHard(); STEPS.write({ item, stage, next, reward, markHard, keep, retried: true }); }),
           button('똑같아요', () => { keep(images); reward({ retried }); next(); }, 'go')));
       say(item.word, item.lang);
     };
-    stage.append(
-      item.sentence ? blankSentence(item) : emoji(item.pic, 'pic small'), meaning(item),
-      pad.el, guide,
-      h('div', { class: 'row tools' }, button('🔊 듣기', () => say(sound, item.lang)), button('살짝 보기', peek)),
-      h('div', { class: 'row tools' }, button('지우기', () => pad.undo()), button('모두 지우기', () => pad.clear()), button('다 썼어요', compare, 'go')));
-    pad.fit();
-    say(sound, item.lang);
+    begin();
   },
 
   // 먼저 혼자 읽고, 그다음에 소리를 듣고 맞춰 본다
@@ -300,6 +453,14 @@ const STEPS = {
   },
 };
 
+/** 문장에서 지금 쓰는 자리. reveal 이면 글자를 보여 주고, 아니면 빈칸만 보여 준다. */
+function whereNow(item, images, reveal) {
+  const parts = partsOf(item);
+  if (parts.length < 2) return '';
+  return h('p', { class: 'where' }, parts.map((part, i) =>
+    h('span', { class: i === images.length ? 'now' : i < images.length ? 'past' : '' }, reveal || i < images.length ? part : '')));
+}
+
 function blankSentence(item) {
   const [before, after] = item.sentence.split(item.word);
   return h('p', { class: 'sentence' }, before, h('b', { 'aria-label': '빈칸' }, item.word), after);
@@ -358,17 +519,18 @@ function arrange({ stage, item, answer, extra, text, guide: hint, next, reward, 
 
 function finish({ level, items, mine, hard, earned, stickersBefore }) {
   const fresh = STICKERS.slice(stickersBefore, stickerCount(saved.stars, STICKERS.length));
-  const up = hard.size === 0 && LEVELS.find((l) => l.id === level.id + 1);
+  const list = saved.lists.find((l) => listLevel(l, 'practice').id === level.id);
+  const up = list ? listLevel(list, 'exam') : hard.size === 0 && LEVELS.find((l) => l.id === level.id + 1);
   show(level, h('div', { class: 'stage' },
     h('h1', {}, '오늘 내가 쓴 낱말'),
-    h('ul', { class: 'mine pop' }, items.map((i) => h('li', {}, emoji(i.pic, ''), mine.has(i) ? written(i, mine.get(i)) : printed(i)))),
+    h('ul', { class: 'mine pop' }, items.map((i) => h('li', {}, emoji(i.pic ?? '✏️', ''), mine.has(i) ? written(i, mine.get(i)) : printed(i)))),
     h('p', { class: 'guide' }, `이번에 별 ${earned}개를 모았어요`),
     fresh.length ? h('div', { class: 'row gift' }, emoji(fresh.join(''), 'pic small pop'), h('p', {}, '새 스티커가 나왔어요!')) : '',
     h('div', { class: 'row' },
       fresh.length ? button('스티커 붙이기', stickerBoard, 'go') : '',
       button('🖍️ 색칠하기', pickPicture, fresh.length ? '' : 'go'),
       button('한 판 더', () => startRound(level)),
-      up && button(`${up.num}단계 해보기`, () => startRound(up)),
+      up && button(list ? '듣고 쓰기 시험' : `${up.num}단계 해보기`, () => startRound(up)),
       button('처음으로', home))));
   cheer('finale');
   setTimeout(() => say('참 잘했어요'), 900);
@@ -402,4 +564,12 @@ function freePuzzle(cols, rows) {
     createPuzzle({ pic: item.pic, cols, rows, onDone() { guide.textContent = item.word; cheer('big'); say(item.word, item.lang); } }), again));
 }
 
-home();
+if (!receiveList()) home();
+
+// 고치는 동안 옛 파일이 나오지 않게, 인터넷에 올린 주소에서만 담아 둔다
+if (location.protocol === 'https:') {
+  keepOffline({
+    myText: JSON.stringify(saved.lists),
+    onUpdate() { outdated = true; if (app.querySelector('.home')) home(); },
+  }).catch(() => { /* 담지 못해도 인터넷이 있으면 그대로 쓸 수 있다 */ });
+}
