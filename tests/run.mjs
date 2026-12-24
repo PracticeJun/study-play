@@ -3,10 +3,11 @@ import fs from 'fs';
 import { LEVELS } from '../src/levels.js';
 import {
   shuffle, pickRound, buildSteps, makeTiles, isSolved, shuffledPieces, scoreTrace,
-  starsFor, stickerCount, starsToNext, inAppBrowser, padLayout, scoreWord,
+  starsFor, stickerCount, starsToNext, inAppBrowser, installHow, padLayout, scoreWord,
 } from '../src/logic.js';
 import { parseList, listLevel, packList, unpackList } from '../src/lists.js';
 import { fontFiles } from '../src/offline.js';
+import { readStore, addKid, removeKid, currentKid, nextName, nextFace } from '../src/kids.js';
 import { appFiles, stampOf, readStamp } from '../tools/stamp.mjs';
 
 // 브라우저에만 있는 함수라 Node 에서는 같은 일을 하는 것으로 채운다
@@ -294,6 +295,67 @@ test('카카오톡과 다른 앱 안의 브라우저를 구분한다', () => {
   assert.strictEqual(inAppBrowser('Mozilla/5.0 (Linux; Android 14; SM-S911N; wv) Chrome/130 Mobile Instagram 300'), 'other');
   assert.strictEqual(inAppBrowser('Mozilla/5.0 (Linux; Android 10; K) Chrome/130.0.0.0 Mobile Safari/537.36'), null);
   assert.strictEqual(inAppBrowser('Mozilla/5.0 (Linux; Android 14; SM-S911N) SamsungBrowser/27.0 Chrome/125 Mobile Safari/537.36'), null);
+});
+
+test('홈 화면에 넣는 방법을 브라우저에 맞게 알려준다', () => {
+  assert.match(installHow('Mozilla/5.0 (Linux; Android 14; SM-S911N) SamsungBrowser/27.0 Chrome/125 Mobile Safari/537.36'), /현재 페이지 추가/);
+  assert.match(installHow('Mozilla/5.0 (Linux; Android 10; K) Chrome/130.0.0.0 Mobile Safari/537.36'), /홈 화면에 추가/);
+  assert.match(installHow('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile Safari/604.1'), /공유/);
+  assert.strictEqual(installHow('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130 Safari/537.36 Edg/130'), null);
+  assert.strictEqual(installHow('Mozilla/5.0 (Linux; Android 14; SM-S911N; wv) Chrome/130 Mobile Safari/537.36;KAKAOTALK 2510'), null);
+});
+
+// --- 아이 나누기 ---
+test('처음에는 이름을 안 정한 아이 하나로 시작한다', () => {
+  const s = readStore(null);
+  assert.strictEqual(s.kids.length, 1);
+  assert.deepStrictEqual([currentKid(s).name, currentKid(s).stars, currentKid(s).lang, s.sound], ['첫째', 0, 'ko', true]);
+});
+test('나누기 전에 쓰던 별과 기록은 첫째에게 그대로 간다', () => {
+  const old = { last: 3, levels: { 3: { 비행기: { at: 1, hard: false } } }, stars: 40, board: { 0: [1, 2] }, sound: false, lang: 'en', lists: [{ id: 'my1', name: '1급', text: '하늘' }] };
+  const s = readStore(JSON.stringify(old));
+  const { stars, last, levels, board, lang, lists } = currentKid(s);
+  assert.deepStrictEqual({ stars, last, levels, board, lang, lists, sound: s.sound }, old);
+});
+test('아이마다 별, 기록, 받아쓰기가 따로 남는다', () => {
+  const s = readStore(null);
+  const second = addKid(s, { name: '둘째', pic: '🦊' });
+  second.stars = 7; second.levels[1] = {}; second.lists.push({ id: 'my1', name: '1급', text: '하늘' });
+  const again = readStore(JSON.stringify(s));
+  assert.deepStrictEqual(again.kids.map((k) => [k.name, k.stars, Object.keys(k.levels).length, k.lists.length]), [['첫째', 0, 0, 0], ['둘째', 7, 1, 1]]);
+});
+test('마지막에 고른 아이를 기억하고, 지우면 남은 아이로 바뀐다', () => {
+  const s = readStore(null);
+  const second = addKid(s, { name: '둘째', pic: '🦊' });
+  s.now = second.id;
+  assert.strictEqual(currentKid(readStore(JSON.stringify(s))).name, '둘째');
+  removeKid(s, second);
+  assert.deepStrictEqual([s.kids.length, currentKid(s).name], [1, '첫째']);
+  removeKid(s, s.kids[0]); // 마지막 한 명은 지우지 않는다
+  assert.strictEqual(s.kids.length, 1);
+});
+test('지운 뒤에 더한 아이가 다른 아이와 번호를 나눠 쓰지 않는다', () => {
+  const s = readStore(null);
+  const b = addKid(s, { name: '나', pic: '🦊' });
+  addKid(s, { name: '다', pic: '🐻' });
+  removeKid(s, b);
+  addKid(s, { name: '라', pic: '🐯' });
+  assert.strictEqual(new Set(s.kids.map((k) => k.id)).size, 3);
+});
+test('이름과 얼굴은 아직 안 쓴 것을 권한다', () => {
+  const s = readStore(null);
+  assert.strictEqual(nextName(s), '둘째');
+  assert.notStrictEqual(nextFace(s), s.kids[0].pic);
+});
+test('홈 화면 안내를 닫은 것을 기억한다', () => {
+  assert.strictEqual(readStore(null).knowsInstall, false);
+  assert.strictEqual(readStore('{"knowsInstall":true}').knowsInstall, true);
+});
+test('저장된 것이 망가져 있어도 열린다', () => {
+  for (const bad of ['', '{', 'null', '[]', '{"kids":[]}', '{"kids":[null]}', '{"kids":"x"}', '{"kids":[{"id":1}],"now":9}']) {
+    const k = currentKid(readStore(bad));
+    assert.deepStrictEqual([typeof k.name, k.stars, typeof k.levels, k.lists.length], ['string', 0, 'object', 0], bad);
+  }
 });
 
 // --- 인터넷 없이 열기 ---

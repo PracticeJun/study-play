@@ -114,3 +114,12 @@ export function scoreWord({ guide, near, ink, wide }, width, rects) {
   });
   return { ok: !strayed && weak.length === 0, strayed, weak };
 }
+
+/** 설치 창을 띄울 수 없는 브라우저에서 홈 화면에 넣는 방법. 폰이 아니면 null */
+export function installHow(userAgent) {
+  if (inAppBrowser(userAgent)) return null;
+  if (/SamsungBrowser/.test(userAgent)) return '오른쪽 아래 ≡ 를 누르고, "현재 페이지 추가"에서 "홈 화면"을 고르세요.';
+  if (/iPhone|iPad/.test(userAgent)) return '공유 단추를 누르고, "홈 화면에 추가"를 고르세요.';
+  if (/Android/.test(userAgent)) return '오른쪽 위 ⋮ 를 누르고, "홈 화면에 추가"를 고르세요.';
+  return null;
+}

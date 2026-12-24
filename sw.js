@@ -1,5 +1,5 @@
 // 한 번 연 뒤에는 인터넷이 없어도 열리게 앱 파일을 폰에 담아 둔다.
-const APP = {"version":"e1fc950808","files":["./","style.css","icon.svg","icon-192.png","icon-512.png","manifest.webmanifest","src/app.js","src/cheer.js","src/coloring.js","src/dom.js","src/levels.js","src/lists.js","src/logic.js","src/offline.js","src/pad.js","src/puzzle.js","src/speech.js","src/stickers.js"]}; // npm run stamp
+const APP = {"version":"521037bc5c","files":["./","style.css","icon.svg","icon-192.png","icon-512.png","manifest.webmanifest","src/app.js","src/cheer.js","src/coloring.js","src/dom.js","src/kids.js","src/levels.js","src/lists.js","src/logic.js","src/offline.js","src/pad.js","src/puzzle.js","src/speech.js","src/stickers.js"]}; // npm run stamp
 const CACHE = `app-${APP.version}`;
 const FONTS = 'fonts';
 

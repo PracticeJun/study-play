@@ -1,6 +1,6 @@
 import { LEVELS } from './levels.js';
 import {
-  pickRound, buildSteps, makeTiles, shuffle, starsFor, stickerCount, starsToNext, inAppBrowser,
+  pickRound, buildSteps, makeTiles, shuffle, starsFor, stickerCount, starsToNext, inAppBrowser, installHow,
 } from './logic.js';
 import { h, emoji, cells, replay, wait } from './dom.js';
 import { say, hush, voiceMissing } from './speech.js';
@@ -10,20 +10,21 @@ import { createColoring, PICTURES } from './coloring.js';
 import { cheer, effects } from './cheer.js';
 import { createBoard, STICKERS } from './stickers.js';
 import { keepOffline } from './offline.js';
+import { readStore, addKid, removeKid, currentKid, nextName, nextFace, FACES, MOST_KIDS } from './kids.js';
 import { parseList, listLevel, packList, unpackList, cleanName } from './lists.js';
 
 const app = document.getElementById('app');
 const KEY = 'study-play';
 
 function load() {
-  const empty = { lang: 'ko', last: null, levels: {}, stars: 0, board: {}, sound: true, lists: [] };
-  try { return { ...empty, ...JSON.parse(localStorage.getItem(KEY)) }; }
-  catch { return empty; }
+  try { return readStore(localStorage.getItem(KEY)); }
+  catch { return readStore(null); }
 }
-const saved = load();
-effects.sound = saved.sound;
+const store = load();
+let saved = currentKid(store); // 지금 하는 아이의 별과 기록
+effects.sound = store.sound;
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* 저장이 막힌 브라우저에서도 놀 수는 있다 */ }
+  try { localStorage.setItem(KEY, JSON.stringify(store)); } catch { /* 저장이 막힌 브라우저에서도 놀 수는 있다 */ }
 }
 
 let screen = 0; // 화면이 바뀌면 늘어난다. 늦게 끝난 일이 다른 화면을 건드리지 않게 한다.
@@ -33,7 +34,30 @@ function show(level, ...children) {
   if (level) { app.dataset.level = level.num; app.dataset.lang = level.lang; } else { delete app.dataset.level; delete app.dataset.lang; }
   app.replaceChildren(...children);
   window.scrollTo(0, 0);
+  if (!app.querySelector(RESTING)) guardBack();
 }
+
+// ---------- 뒤로 가기 ----------
+// 폰에서 화면 가장자리를 밀면 뒤로 가기가 된다. 글씨를 쓰다가 앱이 꺼지지 않게 한 번 붙잡는다.
+const RESTING = '.home, .who, .arrived'; // 여기서는 붙잡지 않고 그대로 나가게 둔다
+let guarded = history.state?.guard === true;
+function guardBack() {
+  if (guarded) return;
+  guarded = true;
+  history.pushState({ guard: true }, '');
+}
+window.addEventListener('popstate', () => {
+  if (location.hash.startsWith('#w=')) return; // 받은 링크를 여는 중이다
+  guarded = false;
+  if (app.querySelector(RESTING)) return;
+  if (!app.querySelector('.playing, .form')) return home();
+  guardBack();
+  if (app.querySelector('.leave')) return;
+  const ask = h('div', { class: 'leave', role: 'alertdialog', 'aria-label': '그만할까요?' }, h('div', {},
+    h('p', {}, '그만할까요?'),
+    h('div', { class: 'row' }, button('그만하기', home), button('계속하기', () => ask.remove(), 'go'))));
+  app.append(ask);
+});
 const button = (label, onclick, cls = '') => h('button', { class: `btn ${cls}`, onclick }, label);
 const listen = (text, lang) => button('🔊 다시 듣기', () => say(text, lang));
 
@@ -50,9 +74,36 @@ const meaning = (item) => (item.ko ? h('p', { class: 'meaning' }, item.ko) : '')
 
 // ---------- 첫 화면 ----------
 let outdated = false; // 새 버전이 준비되면 첫 화면으로 돌아올 때 바꾼다
-let askInstall = null;
-const installButton = h('button', { class: 'sound', hidden: true, onclick: async () => { installButton.hidden = true; await askInstall.prompt(); } }, '홈 화면에 앱으로 넣기');
-window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); askInstall = e; installButton.hidden = false; });
+
+// ---------- 홈 화면에 넣기 ----------
+let askInstall = null; // 설치 창을 띄울 수 있는 브라우저가 주는 것
+const installed = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  askInstall = e;
+  document.querySelector('.home .install')?.replaceWith(installCard());
+});
+window.addEventListener('appinstalled', () => { askInstall = null; closeInstall(); });
+function closeInstall() {
+  store.knowsInstall = true;
+  save();
+  if (app.querySelector('.home')) home();
+}
+function installCard(open = !store.knowsInstall) {
+  const how = installHow(navigator.userAgent);
+  if (installed || (!how && !askInstall)) return h('div', { class: 'install' });
+  if (!open) {
+    const small = h('button', { class: 'sound install', onclick: () => small.replaceWith(installCard(true)) }, '홈 화면에 앱으로 넣기');
+    return small;
+  }
+  const text = h('p', {}, '홈 화면에 넣으면 앱처럼 아이콘으로 열려요.');
+  const go = button('넣기', async () => {
+    if (askInstall) { const ask = askInstall; askInstall = null; await ask.prompt(); return closeInstall(); }
+    text.textContent = how;
+    go.remove();
+  }, 'go');
+  return h('div', { class: 'notice install' }, text, h('div', { class: 'row' }, go, button('닫기', closeInstall)));
+}
 
 function home() {
   if (outdated) return location.reload();
@@ -62,8 +113,11 @@ function home() {
     class: 'tab', 'aria-pressed': String(saved.lang === lang), onclick: () => { saved.lang = lang; save(); home(); },
   }, label);
   show(null, h('div', { class: 'home' },
-    h('div', { class: 'titlebar' }, h('h1', {}, '낱말놀이터'),
+    h('div', { class: 'titlebar' }, store.kids.length > 1
+      ? h('button', { class: 'me', 'aria-label': `${saved.name}. 다른 아이로 바꾸기`, onclick: chooseKid }, emoji(saved.pic, ''), h('span', {}, saved.name), h('small', {}, '바꾸기'))
+      : h('h1', {}, '낱말놀이터'),
       h('button', { class: 'stars', 'aria-label': `별 ${saved.stars}개, 스티커판 열기`, onclick: stickerBoard }, `⭐ ${saved.stars}`)),
+    !store.knowsInstall && installCard(),
     myLists(),
     h('div', { class: 'tabs' }, tab('ko', '한글'), tab('en', 'English')),
     notice,
@@ -80,7 +134,9 @@ function home() {
       h('h2', {}, '그냥 놀기'),
       h('div', {}, button('🖍️ 색칠', pickPicture), button('🧩 퍼즐', pickPuzzle), button('🦄 스티커', stickerBoard))),
     h('div', { class: 'settings' },
-      h('button', { class: 'sound', onclick: toggleSound }, saved.sound ? '박수 소리 끄기' : '박수 소리 켜기'), installButton)));
+      h('button', { class: 'sound', onclick: toggleSound }, store.sound ? '박수 소리 끄기' : '박수 소리 켜기'),
+      store.kids.length < 2 && h('button', { class: 'sound', onclick: () => editKid() }, '아이마다 따로 기록하기'),
+      store.knowsInstall && installCard())));
   const inApp = inAppNotice();
   if (inApp) return notice.append(inApp);
   const name = saved.lang === 'en' ? '영어' : '한국어';
@@ -88,6 +144,56 @@ function home() {
     if (missing) notice.replaceChildren(h('p', { class: 'notice' },
       `이 기기에서 ${name} 소리를 찾지 못했어요. 기기 설정의 "텍스트 음성 변환"에서 ${name}를 받아 주세요.`));
   });
+}
+
+// ---------- 아이 고르기 ----------
+function useKid(kid) {
+  store.now = kid.id;
+  saved = kid;
+  save();
+}
+const kidButtons = (onpick) => store.kids.map((kid) =>
+  h('button', { class: 'kid', onclick: () => onpick(kid) }, emoji(kid.pic, ''), h('span', {}, kid.name)));
+
+function chooseKid() {
+  if (outdated) return location.reload();
+  const picks = kidButtons((kid) => { useKid(kid); home(); });
+  show(null, h('div', { class: 'who' }, inAppNotice() ?? '', h('h1', {}, '누가 할까요?'),
+    h('ul', { class: 'kids' }, store.kids.map((kid, i) => h('li', {}, picks[i],
+      h('button', { class: 'sound', 'aria-label': `${kid.name} 고치기`, onclick: () => editKid(kid) }, '고치기')))),
+    store.kids.length < MOST_KIDS && button('+ 아이 더하기', () => editKid(), 'plain')));
+}
+
+function editKid(kid) {
+  let pic = kid?.pic ?? nextFace(store);
+  const name = h('input', { type: 'text', maxlength: 8, id: 'kid-name', placeholder: kid?.name ?? nextName(store) });
+  name.value = kid?.name ?? '';
+  const faces = FACES.map((f) => h('button', { class: 'face', 'aria-pressed': String(f === pic), onclick: () => {
+    pic = f;
+    faces.forEach((b, i) => b.setAttribute('aria-pressed', String(FACES[i] === f)));
+  } }, emoji(f, '')));
+  const done = button('저장하기', () => {
+    const next = { name: cleanName(name.value) || name.placeholder, pic };
+    if (kid) Object.assign(kid, next); else addKid(store, next);
+    save();
+    chooseKid();
+  }, 'go');
+  const erase = kid && store.kids.length > 1 && button('지우기', () => {
+    if (!erase.dataset.sure) {
+      erase.dataset.sure = '1';
+      erase.textContent = '별과 기록이 모두 사라져요. 지울까요?';
+      return;
+    }
+    removeKid(store, kid);
+    useKid(currentKid(store));
+    if (store.kids.length > 1) chooseKid(); else home();
+  }, 'plain');
+  show(null, freeTop('그만두기', store.kids.length > 1 ? chooseKid : home), h('div', { class: 'form' },
+    h('h1', { class: 'title' }, kid ? '아이 고치기' : '아이 더하기'),
+    !kid && store.kids.length < 2 && h('p', { class: 'help' }, `지금까지 모은 별과 기록은 '${store.kids[0].name}'에게 남아요. 이름은 나중에 고칠 수 있어요.`),
+    h('label', { for: 'kid-name' }, '이름'), name,
+    h('p', { class: 'pickface' }, '얼굴'), h('div', { class: 'faces' }, faces),
+    done, erase));
 }
 
 function inAppNotice() {
@@ -101,10 +207,10 @@ function openOutside() {
   location.href = `kakaotalk://web/openExternal?url=${encodeURIComponent(location.href)}`;
 }
 function toggleSound(e) {
-  saved.sound = effects.sound = !saved.sound;
+  store.sound = effects.sound = !store.sound;
   save();
-  e.currentTarget.textContent = saved.sound ? '박수 소리 끄기' : '박수 소리 켜기';
-  if (saved.sound) cheer('big');
+  e.currentTarget.textContent = store.sound ? '박수 소리 끄기' : '박수 소리 켜기';
+  if (store.sound) cheer('big');
 }
 
 // ---------- 받아쓰기 낱말 직접 넣기 ----------
@@ -201,21 +307,25 @@ function receiveList() {
   const got = unpackList(code);
   const leave = () => { history.replaceState(null, '', location.pathname + location.search); home(); };
   if (!got) {
-    show(null, h('div', { class: 'stage' }, h('h1', { class: 'title' }, '낱말을 읽지 못했어요'),
+    show(null, h('div', { class: 'stage arrived' }, h('h1', { class: 'title' }, '낱말을 읽지 못했어요'),
       h('p', {}, '링크가 잘린 것 같아요. 보낸 분께 다시 보내 달라고 해 주세요.'), button('처음으로', leave, 'go')));
     return true;
   }
-  const same = saved.lists.find((l) => l.name === got.name && l.text === got.text);
-  const add = () => {
+  const add = (kid) => {
+    useKid(kid);
+    const same = saved.lists.find((l) => l.name === got.name && l.text === got.text);
     const list = same ?? { id: newListId(), name: got.name || `받아쓰기 ${saved.lists.length + 1}`, text: got.text };
     if (!same) { saved.lists.push(list); save(); }
     leave();
     openList(list);
   };
-  show(null, h('div', { class: 'stage' }, inAppNotice() ?? '',
+  const many = store.kids.length > 1;
+  show(null, h('div', { class: 'stage arrived' }, inAppNotice() ?? '',
     h('h1', { class: 'title' }, '받아쓰기가 왔어요'), h('p', {}, got.name),
     wordList(parseList(got.text).items),
-    h('div', { class: 'row' }, button('안 넣을래요', leave), button(same ? '이미 있어요. 열기' : '넣기', add, 'go'))));
+    many && h('p', { class: 'guide' }, '누구에게 넣을까요?'),
+    many && h('div', { class: 'row' }, kidButtons(add)),
+    h('div', { class: 'row' }, button('안 넣을래요', leave), !many && button('넣기', () => add(saved), 'go'))));
   return true;
 }
 window.addEventListener('hashchange', receiveList);
@@ -279,7 +389,7 @@ async function startRound(level) {
     paid = false;
     showStars();
     const { kind, item } = after;
-    const stage = h('div', { class: 'stage' });
+    const stage = h('div', { class: 'stage playing' });
     show({ num: level.num, lang: item.lang },
       h('div', { class: 'top' },
         h('button', { class: 'quit', onclick: home }, '그만하기'),
@@ -437,7 +547,7 @@ const STEPS = {
       if (here === screen) next();
     };
     stage.append(emoji(item.pic), item.sentence ? blankSentence(item) : '', meaning(item), guide,
-      ...shuffle([item.word, ...item.wrong]).map((word) => h('button', { class: 'option', onclick: (e) => pick(e, word) }, word)),
+      h('div', { class: 'options' }, shuffle([item.word, ...item.wrong]).map((word) => h('button', { class: 'option', onclick: (e) => pick(e, word) }, word))),
       listen(sound, item.lang));
     say(sound, item.lang);
   },
@@ -564,12 +674,13 @@ function freePuzzle(cols, rows) {
     createPuzzle({ pic: item.pic, cols, rows, onDone() { guide.textContent = item.word; cheer('big'); say(item.word, item.lang); } }), again));
 }
 
-if (!receiveList()) home();
+const start = () => (store.kids.length > 1 ? chooseKid() : home());
+if (!receiveList()) start();
 
 // 고치는 동안 옛 파일이 나오지 않게, 인터넷에 올린 주소에서만 담아 둔다
 if (location.protocol === 'https:') {
   keepOffline({
-    myText: JSON.stringify(saved.lists),
-    onUpdate() { outdated = true; if (app.querySelector('.home')) home(); },
+    myText: JSON.stringify(store.kids),
+    onUpdate() { outdated = true; if (app.querySelector('.home, .who')) home(); },
   }).catch(() => { /* 담지 못해도 인터넷이 있으면 그대로 쓸 수 있다 */ });
 }
