@@ -6,7 +6,7 @@ export const MOST_KIDS = NAMES.length;
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const blank = (id, index) => ({
   id, name: NAMES[index] ?? NAMES[0], pic: FACES[index] ?? FACES[0],
-  lang: 'ko', last: null, levels: {}, stars: 0, board: {}, lists: [],
+  lang: 'ko', last: null, levels: {}, stars: 0, board: {}, lists: [], bosses: {},
 });
 
 export function readStore(raw) {

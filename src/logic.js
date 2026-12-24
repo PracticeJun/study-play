@@ -66,7 +66,7 @@ export function scoreTrace({ guide, near, ink, wide }) {
 }
 
 // 별은 늘어나기만 한다. 틀려도 끝까지 하면 받고, 스스로 다시 쓰면 더 받는다.
-const TRY_KINDS = ['trace', 'build', 'order', 'choose'];
+const TRY_KINDS = ['trace', 'build', 'order', 'choose', 'find', 'name', 'fill'];
 export function starsFor(kind, { missed = false, retried = false } = {}) {
   if (TRY_KINDS.includes(kind)) return missed ? 1 : 2;
   if (kind === 'write') return retried ? 2 : 1;

@@ -27,11 +27,21 @@ function scene(pic, cols, rows) {
   return c.toDataURL();
 }
 
+/** 고른 사진을 조각 모양에 맞게 가운데만 잘라 낸다 */
+function crop(photo, cols, rows) {
+  const width = cols * 200, height = rows * 200;
+  const c = h('canvas', { width, height });
+  const scale = Math.max(width / photo.width, height / photo.height);
+  const w = photo.width * scale, t = photo.height * scale;
+  c.getContext('2d').drawImage(photo, (width - w) / 2, (height - t) / 2, w, t);
+  return c.toDataURL('image/jpeg', 0.85);
+}
+
 /** 조각을 끌어다 놓거나, 두 조각을 차례로 눌러 자리를 바꾼다. */
-export function createPuzzle({ pic, cols, rows, onDone }) {
+export function createPuzzle({ pic, photo, cols, rows, onDone }) {
   const order = shuffledPieces(cols * rows);
-  const image = scene(pic, cols, rows);
-  const board = h('div', { class: 'puzzle', style: `grid-template-columns: repeat(${cols}, 1fr)` });
+  const image = photo ? crop(photo, cols, rows) : scene(pic, cols, rows);
+  const board = h('div', { class: 'puzzle', style: `grid-template-columns: repeat(${cols}, 1fr); --shape: ${cols / rows}` });
   const pieces = order.map((_, place) => h('button', {
     class: 'piece', 'aria-label': `${place + 1}번째 조각`, 'data-place': place,
     style: `aspect-ratio: 1; background-image: url(${image}); background-size: ${cols * 100}% ${rows * 100}%`,

@@ -8,7 +8,10 @@ import { createPad, fontsReady, printedEnglish } from './pad.js';
 import { createPuzzle } from './puzzle.js';
 import { createColoring, PICTURES } from './coloring.js';
 import { cheer, effects } from './cheer.js';
-import { createBoard, STICKERS } from './stickers.js';
+import { createBoard, STICKERS, BOARDS, boardOf } from './stickers.js';
+import { BOSSES, bossOf, bossPlan, learned, nextStop } from './ladder.js';
+import { gameWords, gridWords } from './games.js';
+import { createMemory, createBalloons, createWordSearch } from './play.js';
 import { keepOffline } from './offline.js';
 import { readStore, addKid, removeKid, currentKid, nextName, nextFace, FACES, MOST_KIDS } from './kids.js';
 import { parseList, listLevel, packList, unpackList, cleanName } from './lists.js';
@@ -32,6 +35,7 @@ function show(level, ...children) {
   screen++;
   hush();
   if (level) { app.dataset.level = level.num; app.dataset.lang = level.lang; } else { delete app.dataset.level; delete app.dataset.lang; }
+  document.documentElement.dataset.mood = level?.num === 'boss' ? 'boss' : '';
   app.replaceChildren(...children);
   window.scrollTo(0, 0);
   if (!app.querySelector(RESTING)) guardBack();
@@ -116,10 +120,11 @@ function home() {
     h('div', { class: 'titlebar' }, store.kids.length > 1
       ? h('button', { class: 'me', 'aria-label': `${saved.name}. 다른 아이로 바꾸기`, onclick: chooseKid }, emoji(saved.pic, ''), h('span', {}, saved.name), h('small', {}, '바꾸기'))
       : h('h1', {}, '낱말놀이터'),
-      h('button', { class: 'stars', 'aria-label': `별 ${saved.stars}개, 스티커판 열기`, onclick: stickerBoard }, `⭐ ${saved.stars}`)),
+      h('button', { class: 'stars', 'aria-label': `별 ${saved.stars}개, 스티커판 열기`, onclick: () => stickerBoard() }, `⭐ ${saved.stars}`)),
     !store.knowsInstall && installCard(),
     myLists(),
-    h('div', { class: 'tabs' }, tab('ko', '한글'), tab('en', 'English')),
+    h('div', { class: 'tabs' }, tab('ko', '한글'), tab('en', 'English'),
+      h('button', { class: 'tab play', onclick: playground }, '🎈 놀이터')),
     notice,
     h('p', { class: 'ask' }, '몇 단계로 할까요?'),
     [...new Set(levels.map((l) => l.group))].map((group) => h('section', { class: 'group' },
@@ -129,10 +134,9 @@ function home() {
         h('span', { class: 'num' }, String(level.num)),
         h('span', { class: 'body' },
           h('span', { class: 'name' }, level.name, saved.last === level.id && h('span', { class: 'last' }, '지난번')),
-          level.lang === 'en' ? h('span', { class: 'sample' }, level.sample) : cells([...level.sample])))))))),
-    h('section', { class: 'free' },
-      h('h2', {}, '그냥 놀기'),
-      h('div', {}, button('🖍️ 색칠', pickPicture), button('🧩 퍼즐', pickPuzzle), button('🦄 스티커', stickerBoard))),
+          level.lang === 'en' ? h('span', { class: 'sample' }, level.sample) : cells([...level.sample])),
+        climb(level)))),
+        bossCard(bossOf(saved.lang, group))))),
     h('div', { class: 'settings' },
       h('button', { class: 'sound', onclick: toggleSound }, store.sound ? '박수 소리 끄기' : '박수 소리 켜기'),
       store.kids.length < 2 && h('button', { class: 'sound', onclick: () => editKid() }, '아이마다 따로 기록하기'),
@@ -145,6 +149,17 @@ function home() {
       `이 기기에서 ${name} 소리를 찾지 못했어요. 기기 설정의 "텍스트 음성 변환"에서 ${name}를 받아 주세요.`));
   });
 }
+
+/** 단계에서 낱말을 얼마나 해 봤는지 카드 아래에 띠로 보여 준다 */
+function climb(level) {
+  const count = learned(level, saved.levels[level.id]), all = level.items.length;
+  return h('span', { class: 'climb', role: 'img', 'aria-label': `낱말 ${all}개 가운데 ${count}개를 했어요`, style: `--done:${(count / all) * 100}%` });
+}
+const bossCard = (boss) => h('li', {}, h('button', { class: 'level', 'data-level': 'boss', onclick: () => meetBoss(boss) },
+  h('span', { class: 'num emoji' }, boss.pic),
+  h('span', { class: 'body' },
+    h('span', { class: 'name' }, boss.final ? '끝판왕' : '보스', saved.bosses[boss.id] && h('span', { class: 'last' }, '👑 이겼어요')),
+    h('span', { class: 'foe-name' }, boss.name))));
 
 // ---------- 아이 고르기 ----------
 function useKid(kid) {
@@ -331,28 +346,37 @@ function receiveList() {
 window.addEventListener('hashchange', receiveList);
 
 // ---------- 스티커판 ----------
-function stickerBoard() {
+function stickerBoard(page) {
   const count = stickerCount(saved.stars, STICKERS.length);
   const left = starsToNext(saved.stars, STICKERS.length);
+  const at = page ?? boardOf(Math.max(0, count - 1));
+  const friends = BOSSES.filter((b) => b.board === at && saved.bosses[b.id]);
+  const empty = !friends.length && (count === 0 || boardOf(count - 1) < at);
   show(null, freeTop('처음으로', home), h('div', { class: 'stage' },
+    h('div', { class: 'tabs boards' }, BOARDS.map((b, i) => h('button', { class: 'tab', 'aria-pressed': String(i === at), onclick: () => stickerBoard(i) }, b.name))),
     h('p', { class: 'guide' }, left ? `별 ${left}개를 더 모으면 새 스티커가 나와요` : '스티커를 모두 모았어요!'),
-    createBoard({ count, places: saved.board, onMove: save }),
-    h('p', {}, count ? '스티커를 끌어서 옮겨 보세요' : '낱말을 배우면 별을 받아요')));
+    createBoard({ page: at, count, friends, places: saved.board, onMove: save }),
+    h('p', {}, !empty ? '스티커를 끌어서 옮겨 보세요' : at ? `${BOARDS[at - 1].name} 스티커를 다 모으면 여기에 나와요` : '낱말을 배우면 별을 받아요')));
 }
 
 // ---------- 한 판 ----------
+/** 글씨 모양을 다 받을 때까지 기다린다. 그동안 다른 화면으로 갔으면 false */
+async function lettersReady(items) {
+  const here = screen;
+  await Promise.all(['ko', 'en'].map((lang) => {
+    const text = items.filter((i) => i.lang === lang).map((i) => i.word).join('');
+    return text && fontsReady(text, lang);
+  }));
+  return here === screen;
+}
+
 async function startRound(level) {
   saved.last = level.id;
   const progress = (saved.levels[level.id] = saved.levels[level.id] ?? {});
   save();
   const items = pickRound(level.items, progress);
   const steps = buildSteps(level, items);
-  const here = screen;
-  await Promise.all(['ko', 'en'].map((lang) => {
-    const text = items.filter((i) => i.lang === lang).map((i) => i.word).join('');
-    return text && fontsReady(text, lang);
-  }));
-  if (here !== screen) return; // 기다리는 동안 다른 곳을 눌렀다
+  if (!(await lettersReady(items))) return;
   const mine = new Map(); // 낱말마다 아이가 쓴 글씨
   const hard = new Set();
   const done = new Set();
@@ -518,38 +542,42 @@ const STEPS = {
   },
 
   // 바르게 쓴 글자 고르기
-  choose({ item, stage, next, reward, markHard }) {
-    let missed = false;
+  choose({ item, stage, next, onward = '써 볼래요', ...rest }) {
     const sound = item.sentence ?? item.word;
-    const guide = h('p', { class: 'guide' }, item.sentence ? '빈칸에 바르게 쓴 것을 골라요' : '바르게 쓴 것을 골라요');
-    const pick = async (e, word) => {
-      const el = e.currentTarget;
-      if (word !== item.word) {
-        missed = true;
-        markHard();
-        el.disabled = true;
-        guide.textContent = '다시 골라 볼까요?';
-        return replay(el, 'shake');
-      }
-      const here = screen;
-      stage.querySelectorAll('.option').forEach((o) => { if (o !== el) o.disabled = true; });
-      reward({ missed });
-      say(sound, item.lang);
-      if (item.tip) { // 설명은 아이가 읽을 만큼 두고, 직접 넘긴다
-        stage.replaceChildren(emoji(item.pic), h('p', { class: 'sentence' }, item.sentence),
-          meaning(item), printed(item, 'big'), h('p', { class: 'tip' }, item.tip),
-          h('div', { class: 'row' }, listen(sound, item.lang), button('써 볼래요', next, 'go')));
-        return;
-      }
-      guide.textContent = '맞았어요';
-      replay(el, 'pop');
-      await wait(1200);
-      if (here === screen) next();
-    };
-    stage.append(emoji(item.pic), item.sentence ? blankSentence(item) : '', meaning(item), guide,
-      h('div', { class: 'options' }, shuffle([item.word, ...item.wrong]).map((word) => h('button', { class: 'option', onclick: (e) => pick(e, word) }, word))),
-      listen(sound, item.lang));
-    say(sound, item.lang);
+    quiz({
+      ...rest, item, stage, next, sound,
+      top: [emoji(item.pic), item.sentence ? blankSentence(item) : '', meaning(item)],
+      hint: item.sentence ? '빈칸에 바르게 쓴 것을 골라요' : '바르게 쓴 것을 골라요',
+      options: [item.word, ...item.wrong].map((word) => ({ label: word, right: word === item.word })),
+      // 설명은 아이가 읽을 만큼 두고, 직접 넘긴다
+      explain: item.tip && (() => stage.replaceChildren(emoji(item.pic), h('p', { class: 'sentence' }, item.sentence),
+        meaning(item), printed(item, 'big'), h('p', { class: 'tip' }, item.tip),
+        h('div', { class: 'row' }, listen(sound, item.lang), button(onward, next, 'go')))),
+    });
+  },
+
+  // 낱말을 듣고 읽어서 그림 고르기
+  find({ level, item, ...rest }) {
+    quiz({
+      ...rest, item, sound: item.word, top: [printed(item, 'big')], hint: '맞는 그림을 골라요', drawn: true,
+      options: [item, ...others(level, item, 3)].map((i) => ({ label: i.pic, name: i.word, right: i === item })),
+    });
+  },
+
+  // 문장을 듣고 빈칸에 들어갈 말 고르기
+  fill({ level, item, ...rest }) {
+    quiz({
+      ...rest, item, sound: item.sentence, top: [emoji(item.pic), blankSentence(item), meaning(item)], hint: '들은 말을 골라요',
+      options: [item, ...others(level, item, 2)].map((i) => ({ label: i.word, right: i === item })),
+    });
+  },
+
+  // 그림을 보고 낱말 고르기
+  name({ level, item, ...rest }) {
+    quiz({
+      ...rest, item, sound: item.word, top: [emoji(item.pic), meaning(item)], hint: '맞는 낱말을 골라요',
+      options: [item, ...others(level, item, 2)].map((i) => ({ label: i.word, right: i === item })),
+    });
   },
 
   puzzle({ level, item, stage, next, reward }) {
@@ -562,6 +590,39 @@ const STEPS = {
     }), go);
   },
 };
+
+const others = (level, item, count) =>
+  shuffle(level.items.filter((i) => i.word !== item.word && i.pic !== item.pic)).slice(0, count);
+
+/** 보기에서 고르기. 틀리면 그 보기만 지우고 다시 고른다. */
+function quiz({ stage, item, sound, top, hint, options, drawn = false, explain, next, reward, markHard }) {
+  let missed = false;
+  const guide = h('p', { class: 'guide' }, hint);
+  const pick = async (e, right) => {
+    const el = e.currentTarget;
+    if (!right) {
+      missed = true;
+      markHard();
+      el.disabled = true;
+      guide.textContent = '다시 골라 볼까요?';
+      return replay(el, 'shake');
+    }
+    const here = screen;
+    stage.querySelectorAll('.option').forEach((o) => { if (o !== el) o.disabled = true; });
+    reward({ missed });
+    say(sound, item.lang);
+    if (explain) return explain();
+    guide.textContent = '맞았어요';
+    replay(el, 'pop');
+    await wait(1200);
+    if (here === screen) next();
+  };
+  stage.append(...top, guide,
+    h('div', { class: `options ${drawn ? 'drawn' : ''}` }, shuffle(options).map(({ label, name, right }) =>
+      h('button', { class: 'option', 'aria-label': name, onclick: (e) => pick(e, right) }, label))),
+    listen(sound, item.lang));
+  say(sound, item.lang);
+}
 
 /** 문장에서 지금 쓰는 자리. reveal 이면 글자를 보여 주고, 아니면 빈칸만 보여 준다. */
 function whereNow(item, images, reveal) {
@@ -630,15 +691,18 @@ function arrange({ stage, item, answer, extra, text, guide: hint, next, reward, 
 function finish({ level, items, mine, hard, earned, stickersBefore }) {
   const fresh = STICKERS.slice(stickersBefore, stickerCount(saved.stars, STICKERS.length));
   const list = saved.lists.find((l) => listLevel(l, 'practice').id === level.id);
-  const up = list ? listLevel(list, 'exam') : hard.size === 0 && LEVELS.find((l) => l.id === level.id + 1);
+  const stop = !list && nextStop(LEVELS, level);
+  const boss = BOSSES.includes(stop) && stop;
+  const up = list ? listLevel(list, 'exam') : !boss && hard.size === 0 && stop;
   show(level, h('div', { class: 'stage' },
     h('h1', {}, '오늘 내가 쓴 낱말'),
     h('ul', { class: 'mine pop' }, items.map((i) => h('li', {}, emoji(i.pic ?? '✏️', ''), mine.has(i) ? written(i, mine.get(i)) : printed(i)))),
     h('p', { class: 'guide' }, `이번에 별 ${earned}개를 모았어요`),
     fresh.length ? h('div', { class: 'row gift' }, emoji(fresh.join(''), 'pic small pop'), h('p', {}, '새 스티커가 나왔어요!')) : '',
     h('div', { class: 'row' },
-      fresh.length ? button('스티커 붙이기', stickerBoard, 'go') : '',
-      button('🖍️ 색칠하기', pickPicture, fresh.length ? '' : 'go'),
+      fresh.length ? button('스티커 붙이기', () => stickerBoard(), 'go') : '',
+      boss && button(`${boss.pic} 보스 도전`, () => meetBoss(boss), fresh.length ? '' : 'go'),
+      button('🎈 놀이하기', playground, fresh.length || boss ? '' : 'go'),
       button('한 판 더', () => startRound(level)),
       up && button(list ? '듣고 쓰기 시험' : `${up.num}단계 해보기`, () => startRound(up)),
       button('처음으로', home))));
@@ -646,11 +710,165 @@ function finish({ level, items, mine, hard, earned, stickersBefore }) {
   setTimeout(() => say('참 잘했어요'), 900);
 }
 
-// ---------- 그냥 놀기 ----------
+// ---------- 보스 ----------
+function meetBoss(boss) {
+  show({ num: 'boss', lang: boss.lang }, freeTop('처음으로', home), h('div', { class: 'stage' },
+    h('p', { class: 'bubble' }, boss.hello), emoji(boss.pic, 'pic foe'),
+    h('h1', { class: 'title' }, boss.name),
+    h('p', {}, '맞히면 보스의 힘이 줄어요. 틀려도 괜찮아요!'),
+    button('도전하기', () => fightBoss(boss), 'go')));
+  say(boss.hello);
+}
+
+async function fightBoss(boss) {
+  const levels = LEVELS.filter((l) => l.lang === boss.lang && l.group === boss.group);
+  const { steps, power } = bossPlan(levels, saved.levels);
+  if (!(await lettersReady(steps.map((s) => s.item)))) return;
+  const stickersBefore = stickerCount(saved.stars, STICKERS.length);
+  let at = -1, left = power, earned = 0, paid = true, hard = false;
+  const foe = emoji(boss.pic, 'foe'), taunt = h('p', { class: 'bubble taunt', hidden: true }, '히히, 다시 해 봐!');
+  const gauge = h('div', { class: 'power', role: 'img' });
+  const drawPower = () => {
+    gauge.style.setProperty('--left', `${(left / power) * 100}%`);
+    gauge.setAttribute('aria-label', `보스의 힘 ${power} 가운데 ${left}`);
+  };
+  function reward(result) {
+    if (paid) return;
+    paid = true;
+    const { kind, hit } = steps[at];
+    const stars = starsFor(kind, result);
+    left -= hit;
+    saved.stars += stars;
+    earned += stars;
+    save();
+    drawPower();
+    taunt.hidden = true;
+    replay(foe, 'hurt');
+    cheer('hit', stars);
+  }
+  function markHard() {
+    hard = true;
+    if (['trace', 'write'].includes(steps[at].kind)) return;
+    taunt.hidden = false;
+    replay(taunt, 'pop');
+  }
+  function next() {
+    reward();
+    if (at >= 0) {
+      const { level, item } = steps[at];
+      saved.levels[level.id] = { ...saved.levels[level.id], [item.id]: { at: Date.now(), hard } };
+      save();
+    }
+    const step = steps[++at];
+    if (!step) return beatBoss({ boss, earned, stickersBefore });
+    paid = hard = false;
+    taunt.hidden = true;
+    drawPower();
+    const stage = h('div', { class: 'stage playing' });
+    show({ num: 'boss', lang: boss.lang },
+      h('div', { class: 'top' }, h('button', { class: 'quit', onclick: home }, '그만하기'), gauge, foe, taunt), stage);
+    STEPS[step.kind]({ level: step.level, item: step.item, stage, next, reward, markHard, keep() {}, onward: '다음' });
+  }
+  next();
+}
+
+function beatBoss({ boss, earned, stickersBefore }) {
+  const first = !saved.bosses[boss.id];
+  const bonus = first ? 10 : 3;
+  saved.bosses[boss.id] = (saved.bosses[boss.id] ?? 0) + 1;
+  saved.stars += bonus;
+  save();
+  const fresh = STICKERS.slice(stickersBefore, stickerCount(saved.stars, STICKERS.length));
+  const up = nextStop(LEVELS, boss);
+  show({ num: 'boss', lang: boss.lang }, h('div', { class: 'stage' },
+    h('p', { class: 'bubble' }, boss.bye),
+    h('div', { class: 'beaten pop' }, emoji('👑', 'crown'), emoji(boss.pic, 'pic')),
+    h('h1', { class: 'title' }, boss.final ? '끝판왕을 이겼어요!' : '보스를 이겼어요!'),
+    h('p', { class: 'guide' }, first ? `${boss.name}, 이제 내 친구예요` : '또 이겼어요'),
+    h('p', {}, `별 ${earned + bonus}개를 모았어요`),
+    fresh.length ? h('div', { class: 'row gift' }, emoji(fresh.join(''), 'pic small pop'), h('p', {}, '새 스티커가 나왔어요!')) : '',
+    h('div', { class: 'row' },
+      first && button('스티커판에서 만나기', () => stickerBoard(boss.board), 'go'),
+      up && button(`${up.num}단계 해보기`, () => startRound(up), first ? '' : 'go'),
+      button('또 도전하기', () => meetBoss(boss)),
+      button('처음으로', home))));
+  cheer('finale');
+  setTimeout(() => say(boss.bye), 900);
+}
+
+// ---------- 놀이터 ----------
 const freeTop = (label, back) => h('div', { class: 'top' }, h('button', { class: 'quit', onclick: back }, label));
 
+const TOYS = [
+  ['🎴', '짝 맞추기', () => pickMemory()], ['🎈', '풍선 터뜨리기', () => pickBalloons()],
+  ['🔎', '낱말 찾기', () => pickSearch()], ['🧩', '퍼즐', () => pickPuzzle()],
+  ['🖍️', '색칠하기', () => pickPicture()], ['🦄', '스티커판', () => stickerBoard()],
+];
+function playground() {
+  const tab = (lang, label) => h('button', { class: 'tab', 'aria-pressed': String(saved.lang === lang), onclick: () => { saved.lang = lang; save(); playground(); } }, label);
+  show(null, freeTop('처음으로', home), h('div', { class: 'yard' },
+    h('h1', { class: 'title' }, '무엇을 하고 놀까요?'),
+    h('div', { class: 'tabs' }, tab('ko', '한글로 놀기'), tab('en', 'English로 놀기')),
+    h('div', { class: 'toys' }, TOYS.map(([pic, name, open]) => h('button', { class: 'toy', onclick: open }, emoji(pic, ''), h('span', {}, name))))));
+}
+const toysTop = () => freeTop('놀이터로', playground);
+const inPlay = () => ({ num: 'play', lang: saved.lang });
+const wordsFor = (count) => gameWords(LEVELS.filter((l) => l.lang === saved.lang), saved.levels, saved.last, count);
+
+/** 난이도 고르기. sizes 는 [이름, 설명, 시작하는 함수] */
+function pickSize(name, sizes) {
+  show(null, toysTop(), h('div', { class: 'stage' }, h('h1', { class: 'title' }, name),
+    sizes.map(([label, about, begin]) => h('button', { class: 'btn size', onclick: begin }, label, h('small', {}, about)))));
+}
+/** 놀이를 끝내면 별을 주고, 새로 나온 스티커를 돌려준다 */
+function prize(stars) {
+  const before = stickerCount(saved.stars, STICKERS.length);
+  saved.stars += stars;
+  save();
+  return STICKERS.slice(before, stickerCount(saved.stars, STICKERS.length));
+}
+function endGame(items, again) {
+  const fresh = prize(3);
+  show(inPlay(), toysTop(), h('div', { class: 'stage' },
+    h('h1', { class: 'title' }, '다 했어요!'),
+    h('div', { class: 'row found-words' }, items.map((i) => h('button', { class: 'target', 'aria-label': `${i.word} 듣기`, onclick: () => say(i.word, i.lang) }, emoji(i.pic, ''), h('span', {}, i.word)))),
+    h('p', { class: 'guide' }, '별 3개를 받았어요'),
+    fresh.length ? h('div', { class: 'row gift' }, emoji(fresh.join(''), 'pic small pop'), h('p', {}, '새 스티커가 나왔어요!')) : '',
+    h('div', { class: 'row' }, button('한 번 더', again, 'go'),
+      fresh.length ? button('스티커 붙이기', () => stickerBoard()) : '', button('다른 놀이', playground))));
+  cheer('big');
+}
+
+function pickMemory() {
+  const play = (count, cols) => () => {
+    const items = wordsFor(count);
+    show(inPlay(), toysTop(), h('div', { class: 'stage' }, h('p', { class: 'guide' }, '그림과 낱말의 짝을 찾아요'),
+      createMemory({ items, cols, onMatch: () => cheer('pop'), onDone: () => endGame(items, play(count, cols)) })));
+  };
+  pickSize('짝 맞추기', [['쉬워요', '카드 6장', play(3, 3)], ['보통이에요', '카드 12장', play(6, 3)], ['어려워요', '카드 16장', play(8, 4)]]);
+}
+
+function pickBalloons() {
+  const play = (words, seconds) => () => {
+    show(inPlay(), toysTop(), h('div', { class: 'stage' },
+      createBalloons({ items: wordsFor(12), rounds: 8, words, seconds, onHit: () => cheer('pop'), onDone: (items) => endGame(items, play(words, seconds)) })));
+  };
+  pickSize('풍선 터뜨리기', [['쉬워요', '듣고 그림 풍선', play(false, 15)], ['보통이에요', '듣고 글자 풍선', play(true, 15)], ['어려워요', '빠른 글자 풍선', play(true, 8)]]);
+}
+
+function pickSearch() {
+  const play = (size, count, hard) => () => {
+    const words = wordsFor(60);
+    const items = gridWords(words, size, count), used = items.map((i) => i.word).join('');
+    const fillers = hard ? undefined : words.flatMap((i) => [...i.word]).filter((c) => c !== ' ' && !used.includes(c)).join('');
+    show(inPlay(), toysTop(), h('div', { class: 'stage' }, h('p', { class: 'guide' }, '숨은 낱말을 손가락으로 그어요'),
+      createWordSearch({ items, size, slanted: hard, showWords: !hard, fillers, onFound: () => cheer('pop'), onDone: () => endGame(items, play(size, count, hard)) })));
+  };
+  pickSize('낱말 찾기', [['쉬워요', '낱말 3개', play(5, 3, false)], ['보통이에요', '낱말 4개', play(6, 4, false)], ['어려워요', '그림만 보고 5개', play(7, 5, true)]]);
+}
+
 function pickPicture() {
-  show(null, freeTop('처음으로', home), h('div', { class: 'stage' },
+  show(null, toysTop(), h('div', { class: 'stage' },
     h('p', { class: 'guide' }, '무엇을 색칠할까요?'),
     h('div', { class: 'row' }, PICTURES.map((p) => button(`${p.pic} ${p.name}`, () => paint(p))))));
 }
@@ -659,19 +877,42 @@ function paint(picture) {
   show(null, freeTop('다른 그림', pickPicture), h('div', { class: 'stage' }, paper, crayons, button('모두 지우기', clear)));
 }
 
-function pickPuzzle() {
-  const sizes = [['쉬워요 4조각', 2, 2], ['보통 9조각', 3, 3], ['어려워요 12조각', 4, 3]];
-  show(null, freeTop('처음으로', home), h('div', { class: 'stage' },
-    h('p', { class: 'guide' }, '몇 조각으로 할까요?'),
-    ...sizes.map(([label, cols, rows]) => button(label, () => freePuzzle(cols, rows)))));
+function pickPuzzle(photo) {
+  const sizes = [['쉬워요', 2, 2], ['보통이에요', 3, 3], ['어려워요', 4, 3], ['대단해요', 5, 4]];
+  const input = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => openPhoto(input.files[0]) });
+  show(null, toysTop(), h('div', { class: 'stage' }, h('h1', { class: 'title' }, photo ? '우리 사진 퍼즐' : '퍼즐'),
+    photo && h('img', { class: 'preview', src: photo.toDataURL('image/jpeg', 0.7), alt: '고른 사진' }),
+    h('div', { class: 'row' }, sizes.map(([label, cols, rows]) => h('button', { class: 'btn size', onclick: () => freePuzzle(cols, rows, photo) }, label, h('small', {}, `${cols * rows}조각`)))),
+    button(photo ? '📷 다른 사진 고르기' : '📷 우리 사진으로 하기', () => input.click()), input,
+    h('p', { class: 'help' }, '사진은 이 기기 안에서만 써요. 저장하거나 보내지 않아요.')));
 }
-function freePuzzle(cols, rows) {
-  const all = LEVELS.filter((l) => l.lang === saved.lang).flatMap((l) => l.items).filter((i) => !i.sentence);
-  const item = all[Math.floor(Math.random() * all.length)];
+async function openPhoto(file) {
+  if (!file) return;
+  const here = screen, url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const scale = Math.min(1, 1000 / Math.max(image.naturalWidth, image.naturalHeight));
+    const photo = h('canvas', { width: Math.round(image.naturalWidth * scale), height: Math.round(image.naturalHeight * scale) });
+    photo.getContext('2d').drawImage(image, 0, 0, photo.width, photo.height);
+    if (here === screen) pickPuzzle(photo);
+  } catch {
+    if (here === screen) app.querySelector('.help').textContent = '이 사진은 열 수 없어요. 다른 사진을 골라 주세요.';
+  } finally { URL.revokeObjectURL(url); }
+}
+function freePuzzle(cols, rows, photo) {
+  const [item] = wordsFor(1);
+  if (photo && photo.height > photo.width) [cols, rows] = [rows, cols]; // 세로로 찍은 사진
   const guide = h('p', { class: 'guide' }, '조각을 끌어서 자리를 바꿔요');
-  const again = button('다른 퍼즐', () => freePuzzle(cols, rows), 'go');
-  show(null, freeTop('조각 수 고르기', pickPuzzle), h('div', { class: 'stage' }, guide,
-    createPuzzle({ pic: item.pic, cols, rows, onDone() { guide.textContent = item.word; cheer('big'); say(item.word, item.lang); } }), again));
+  const again = photo ? button('조각 수 바꾸기', () => pickPuzzle(photo), 'go') : button('다른 퍼즐', () => freePuzzle(cols, rows), 'go');
+  show(inPlay(), freeTop('조각 수 고르기', () => pickPuzzle(photo)), h('div', { class: 'stage' }, guide,
+    createPuzzle({ pic: item.pic, photo, cols, rows, onDone() {
+      const fresh = prize(1);
+      guide.textContent = `${photo ? '다 맞췄어요!' : item.word} 별 1개를 받았어요${fresh.length ? `. 새 스티커 ${fresh.join('')}` : ''}`;
+      cheer('big');
+      if (!photo) say(item.word, item.lang);
+    } }), again));
 }
 
 const start = () => (store.kids.length > 1 ? chooseKid() : home());

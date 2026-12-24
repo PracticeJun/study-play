@@ -28,6 +28,20 @@ function ding(times) {
   }
 }
 
+/** 보스가 맞을 때 나는 낮은 "쿵" */
+function thud() {
+  const a = speaker();
+  if (!a) return;
+  const tone = a.createOscillator(), volume = a.createGain(), at = a.currentTime;
+  tone.type = 'triangle';
+  tone.frequency.setValueAtTime(210, at);
+  tone.frequency.exponentialRampToValueAtTime(55, at + 0.22);
+  volume.gain.setValueAtTime(0.5, at);
+  volume.gain.exponentialRampToValueAtTime(0.001, at + 0.3);
+  tone.connect(volume).connect(a.destination);
+  tone.start(at); tone.stop(at + 0.31);
+}
+
 /** 짧은 잡음을 겹쳐 만든 손뼉 소리. 소리 파일이 필요 없다. */
 function claps(count, seconds) {
   const a = speaker();
@@ -73,10 +87,12 @@ function praise() {
   setTimeout(() => el.remove(), 1300);
 }
 
-/** size: small 한 단계, big 낱말 하나, finale 한 판 */
+/** size: small 한 단계, hit 보스 한 방, pop 놀이에서 하나, big 낱말 하나, finale 한 판 */
 export function cheer(size, stars = 1) {
   if (!layer) document.body.append(layer = h('div', { class: 'cheer', role: 'status' }));
   if (size === 'small') { ding(stars); burst(stars * 3, ['⭐']); return; }
+  if (size === 'hit') { thud(); ding(stars); burst(stars * 4, ['⭐', '💥']); return; }
+  if (size === 'pop') { claps(1, 0); ding(1); burst(5, ['⭐']); return; }
   if (size === 'big') { ding(stars); claps(14, 0.8); burst(14, ['⭐', '👏', '🎉']); praise(); return; }
   claps(90, 2.4); burst(34, ['👏', '⭐', '🎉', '🎈']);
 }

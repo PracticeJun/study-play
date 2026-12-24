@@ -20,6 +20,8 @@
 [data-level="6"] { --crayon: #0B7A80; --on-crayon: #FFFFFF; }
 [data-level="7"] { --crayon: #8A4B22; --on-crayon: #FFFFFF; }
 [data-level="8"] { --crayon: #1F2D4D; --on-crayon: #FFFFFF; }
+[data-level="boss"] { --crayon: #4B2E83; --on-crayon: #FFFFFF; }
+:root[data-mood="boss"] { --page: #CDBFF2; }
 [data-level="my"] { --crayon: #C2347F; --on-crayon: #FFFFFF; }
 
 * { box-sizing: border-box; }
@@ -79,10 +81,15 @@ h1, h2, p { margin: 0; font-weight: 400; }
 .level .name { display: flex; justify-content: space-between; gap: 8px; font-size: 18px; margin-bottom: 6px; }
 .level .last { background: var(--ink); color: #fff; font-size: 15px; padding: 2px 8px; border-radius: 4px; }
 .level:active { transform: translateY(2px); }
-.group + .group, .free { margin-top: 22px; }
+.group + .group { margin-top: 22px; }
 .home h2 { font-size: 24px; margin-bottom: 8px; }
-.free div { display: flex; flex-wrap: wrap; gap: 8px; }
-.free .btn { padding: 12px 14px; font-size: 21px; }
+.tab.play { background: #FFC61A; white-space: nowrap; font-size: 21px; }
+/* 사다리: 카드 사이를 잇는 두 기둥, 카드 아래에는 해 본 만큼 차는 띠 */
+.group li { position: relative; }
+.group li + li::before { content: ''; position: absolute; left: 17px; top: -12px; width: 34px; height: 12px; border: solid var(--line); border-width: 0 6px; }
+.group .level { position: relative; }
+.climb { position: absolute; left: 68px; right: 0; bottom: 0; height: 7px; background: linear-gradient(var(--crayon), var(--crayon)) 0 / var(--done) 100% no-repeat, var(--guide); }
+.foe-name { font-size: 26px; }
 .titlebar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .stars { font-size: 20px; white-space: nowrap; }
 .titlebar .stars { background: var(--paper); border-radius: 10px; padding: 8px 14px; min-height: 48px; font-size: 22px; }
@@ -180,7 +187,7 @@ input, textarea { width: 100%; font: 22px/1.5 'Gowun Dodum', 'Andika', 'Noto San
 .compare p { font-size: 20px; }
 
 /* 퍼즐 */
-.puzzle { display: grid; touch-action: none; border: 4px solid var(--ink); background: var(--ink); gap: 3px; width: min(88vw, 54vh, 480px); }
+.puzzle { display: grid; touch-action: none; border: 4px solid var(--ink); background: var(--ink); gap: 3px; width: min(88vw, 54vh, 480px, calc(56vh * var(--shape, 1))); }
 .puzzle.done { gap: 0; }
 .piece { background-repeat: no-repeat; touch-action: none; }
 .piece.held { outline: 5px solid var(--crayon); outline-offset: -5px; }
@@ -204,8 +211,71 @@ input, textarea { width: 100%; font: 22px/1.5 'Gowun Dodum', 'Andika', 'Noto San
 
 /* 스티커판 */
 .board { position: relative; width: min(92vw, 640px); height: min(62vh, 560px); overflow: hidden; border: 4px solid var(--ink); background: linear-gradient(#8FD3FF 0 62%, #7CCB8F 62%); touch-action: none; }
+.board.sea { background: linear-gradient(#BFEAFF 0 16%, #3FA7DC 16% 82%, #F2D79B 82%); }
+.board.space { background: radial-gradient(circle at 18% 22%, #fff 2px, transparent 3px) 0 0 / 90px 90px, #232B5C; }
+.sticker.friend { font-size: clamp(76px, 22vw, 110px); }
+.boards { width: min(92vw, 640px); margin: 0; }
 .sticker { position: absolute; transform: translate(-50%, -50%); font-size: clamp(44px, 13vw, 68px); touch-action: none; cursor: grab; }
 .gift { font-size: 22px; }
+
+/* 보스 */
+.foe { font-size: 44px; }
+.pic.foe { font-size: clamp(110px, 36vw, 190px); }
+.bubble { position: relative; background: var(--paper); border-radius: 18px; padding: 12px 20px; font-size: 24px; max-width: 100%; }
+.bubble::after { content: ''; position: absolute; left: 50%; bottom: -12px; margin-left: -11px; border: solid transparent; border-width: 13px 11px 0; border-top-color: var(--paper); }
+.power { flex: 1; height: 24px; border: 3px solid var(--ink); border-radius: 12px; background: linear-gradient(#D5304A, #D5304A) 0 / var(--left, 100%) 100% no-repeat, var(--paper); transition: background-size .4s; }
+.top { position: relative; }
+.taunt { position: absolute; right: 0; top: calc(100% + 10px); z-index: 5; font-size: 20px; padding: 8px 14px; }
+.taunt[hidden] { display: none; }
+.taunt::after { left: auto; right: 14px; bottom: auto; top: -11px; border-width: 0 11px 12px; border-color: transparent transparent var(--paper); }
+.beaten { position: relative; padding-top: 34px; }
+.beaten .crown { position: absolute; left: 50%; top: 0; transform: translateX(-50%); font-size: 58px; }
+.options.drawn { display: grid; grid-template-columns: 1fr 1fr; }
+.drawn .option { min-width: 0; width: min(36vw, 150px); padding: 8px; font-family: var(--emoji); font-size: clamp(50px, 16vw, 72px); line-height: 1.15; }
+
+/* 놀이터 */
+.yard { display: grid; gap: 14px; }
+.yard .tabs { margin: 0; }
+.toys { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+.toy { min-height: 128px; background: var(--paper); border-radius: 18px; font-size: 23px; display: grid; place-content: center; justify-items: center; gap: 6px; }
+.toy .emoji { font-size: 58px; }
+.toy:active, .card:active { transform: translateY(2px); }
+.btn.size { width: min(100%, 250px); display: grid; justify-items: center; }
+.row .btn.size { width: 148px; }
+.btn small { font-size: 17px; }
+.preview { max-width: 60vw; max-height: 24vh; border: 4px solid var(--ink); }
+
+/* 짝 맞추기 */
+.memory { display: grid; grid-template-columns: repeat(var(--cols), 1fr); gap: 8px; width: min(100%, calc(66vh * var(--cols) / var(--rows)), 560px); }
+.card { aspect-ratio: 1; container-type: inline-size; display: grid; place-items: center; overflow: hidden; border-radius: 12px; background: #1C74D4; color: #fff; font-size: 40px; }
+.card.open { background: var(--paper); color: var(--ink); border: 3px solid #1C74D4; }
+.card:disabled { border-color: #FFC61A; background: #FFF6C9; }
+.card .emoji { font-size: 48px; font-size: 62cqw; }
+.card span { font-family: var(--write); font-size: 20px; font-size: min(34px, calc(90cqw / var(--len))); white-space: nowrap; }
+
+/* 풍선 */
+.balloons { width: 100%; display: grid; gap: 10px; }
+.hint b { font-family: var(--write); font-size: 36px; font-weight: 400; background: var(--paper); border: 2px solid var(--line); padding: 2px 16px; }
+.sky { --tall: min(62vh, 560px); position: relative; height: var(--tall); overflow: hidden; border: 4px solid var(--ink); background: linear-gradient(#8FD3FF, #E3F5FF); touch-action: none; }
+.balloon { position: absolute; left: calc((100% / 3) * var(--lane) + 1.5%); top: 100%; width: 30.3%; max-width: 170px; aspect-ratio: 1 / 1.12; container-type: inline-size; display: grid; place-items: center; background: var(--paint); border: 3px solid var(--ink); border-radius: 50% 50% 48% 48%; animation: rise var(--fly) linear infinite; touch-action: none; }
+.balloon::after { content: ''; position: absolute; left: 50%; top: 100%; height: 30px; border-left: 3px solid var(--ink); }
+.balloon .emoji { font-size: 46px; font-size: 54cqw; }
+.balloon .text { font-family: var(--write); font-size: 20px; font-size: min(38px, calc(84cqw / var(--len))); white-space: nowrap; }
+.still .balloon { animation-play-state: paused; }
+.balloon.gone { opacity: .25; }
+.balloon.popped { visibility: hidden; }
+@keyframes rise { to { transform: translateY(calc(-1 * var(--tall) - 100% - 34px)); } }
+
+/* 낱말 찾기 */
+.searching { width: 100%; display: grid; justify-items: center; gap: 14px; }
+.search { display: grid; grid-template-columns: repeat(var(--n), 1fr); width: min(100%, 56vh, 520px); touch-action: none; border: 2px solid var(--line); background: var(--paper); }
+.letter { aspect-ratio: 1; border: 1px solid var(--guide); font-family: var(--write); font-size: calc(min(92vw, 56vh, 520px) / var(--n) * .6); line-height: 1; pointer-events: none; }
+.letter.found { background: #FFE38A; }
+.letter.now { background: #1C74D4; color: #fff; }
+.target { display: flex; align-items: center; gap: 6px; min-height: 48px; background: var(--paper); border-radius: 10px; padding: 4px 10px; font-family: var(--write); font-size: 21px; }
+.target .emoji { font-size: 32px; }
+.target.found { background: #FFE38A; text-decoration: line-through; }
+.targets { gap: 8px; }
 
 /* 끝 화면 */
 .mine { display: grid; gap: 10px; justify-items: start; }
@@ -234,6 +304,8 @@ input, textarea { width: 100%; font: 22px/1.5 'Gowun Dodum', 'Andika', 'Noto San
   .stage .guide { font-size: 21px; }
   .pic { font-size: 84px; }
   .pic.small { font-size: 52px; }
+  .pic.foe { font-size: 120px; }
+  .board { height: 54vh; }
   .meaning { font-size: 21px; }
   .btn { min-height: 52px; padding: 8px 20px; font-size: 22px; }
   .option { font-size: 34px; padding: 5px 24px; }
@@ -246,4 +318,6 @@ input, textarea { width: 100%; font: 22px/1.5 'Gowun Dodum', 'Andika', 'Noto San
 @media (orientation: landscape) and (max-height: 740px) {
   .options { display: flex; flex-wrap: wrap; justify-content: center; }
   .option { min-width: 150px; }
+  .options.drawn { display: flex; }
+  .drawn .option { width: 130px; }
 }
