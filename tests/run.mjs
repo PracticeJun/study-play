@@ -5,10 +5,11 @@ import {
   shuffle, pickRound, buildSteps, makeTiles, isSolved, shuffledPieces, scoreTrace,
   starsFor, stickerCount, starsToNext, inAppBrowser, installHow, padLayout, scoreWord,
 } from '../src/logic.js';
-import { parseList, listLevel, packList, unpackList } from '../src/lists.js';
+import { parseList, listLevel, packList, unpackList, allNew } from '../src/lists.js';
 import { fontFiles } from '../src/offline.js';
 import { readStore, addKid, removeKid, currentKid, nextName, nextFace } from '../src/kids.js';
-import { BOSSES, bossOf, learned, bossPlan, nextStop } from '../src/ladder.js';
+import { misspell } from '../src/spell.js';
+import { BOSSES, FOES, bossOf, learned, bossPlan, myBossPlan, pickFoe, nextStop } from '../src/ladder.js';
 import { gameWords, makeCards, balloonLabels, gridWords, makeGrid, lineBetween } from '../src/games.js';
 import { BOARDS, STICKERS as ALL_STICKERS, boardOf } from '../src/stickers.js';
 import { appFiles, stampOf, readStamp } from '../tools/stamp.mjs';
@@ -529,6 +530,127 @@ test('저장된 것이 망가져 있어도 열린다', () => {
     assert.deepStrictEqual([typeof k.name, k.stars, typeof k.levels, k.lists.length], ['string', 0, 'object', 0], bad);
   }
 });
+
+// --- 헷갈리는 글씨 만들기 ---
+const alike = (word) => misspell(word).close;
+test('소리 나는 대로 잘못 쓴 글씨를 만든다', () => {
+  const pairs = {
+    맑은: '말근', 놀아요: '노라요', 있어: '이써', 꽃이: '꼬치', 같이: '가치', 굳이: '구지', 좋아: '조아', 많아: '마나', 없어: '업써', 앉아: '안자',
+    붑니다: '붐니다', 국물: '궁물', 앞문: '암문', 있는: '인는', 읽는: '잉는', 학교: '학꾜', 숙제: '숙쩨', 넓다: '넓따',
+    좋다: '조타', 많다: '만타', 싫다: '실타', 어떻게: '어떠케', 축하: '추카', 입학: '이팍', 못해: '모태', 닫혀: '다쳐',
+    설날: '설랄', 신라: '실라', 음료수: '음뇨수', 독립: '동닙', 꽃: '꼿', 부엌: '부억', 무릎: '무릅', 여덟: '여덜', 닭: '닥',
+    베개: '배개', 시계: '시게', 희망: '히망', 의사: '으사', 가져: '가저', 돼지: '되지',
+  };
+  for (const [right, wrong] of Object.entries(pairs)) assert.ok(alike(right).includes(wrong), `${right} → ${alike(right)}`);
+});
+test('ㅇ 받침은 뒤로 넘기지 않는다', () => assert.deepStrictEqual(alike('강아지'), []));
+test('소리가 같은 글씨가 없으면 비슷한 첫소리로 바꾼다', () => {
+  assert.deepStrictEqual(misspell('바다').close, []);
+  for (const w of ['빠다', '파다']) assert.ok(misspell('바다').near.includes(w), w);
+});
+test('받아쓰기에 없어도 진짜 있는 낱말은 틀린 글씨로 내지 않는다', () => {
+  for (const [right, real] of [['낮', '낫'], ['빛', '빗'], ['잎', '입'], ['네가', '내가'], ['밖', '박']]) {
+    const { close, near } = misspell(right);
+    assert.ok(![...close, ...near].includes(real), `${right} ${real}`);
+  }
+});
+test('잘 안 쓰는 글자는 내지 않는다. 글꼴에 없으면 모양이 달라 답이 드러난다', () => {
+  for (const [word, odd] of [['꽃잎', '칲'], ['볶음밥', '폮'], ['괜찮아요', '쾐']]) {
+    const { close, near } = misspell(word), all = [...close, ...near];
+    assert.ok(all.length && !all.some((w) => w.includes(odd)), String(all));
+  }
+});
+test('나쁜 말이 되는 글씨는 만들지 않는다', () => {
+  for (const w of ['이십', '육십', '십구']) {
+    const { close, near } = misspell(w);
+    assert.ok(![...close, ...near].some((x) => x.includes('씹')), w);
+  }
+});
+test('영어는 이웃한 글자가 바뀐 철자를 만들고 첫 글자는 그대로 둔다', () => {
+  const { near } = misspell('apple', 'en');
+  assert.ok(near.includes('appel') && near.includes('aplpe'), String(near));
+  assert.ok(near.every((w) => w[0] === 'a'));
+});
+test('모든 단계의 낱말에서 바른 글씨나 겹친 글씨가 섞이지 않는다', () => {
+  for (const { items, lang } of LEVELS) for (const { word } of items) {
+    const { close, near } = misspell(word, lang), all = [...close, ...near];
+    assert.ok(!all.includes(word), word);
+    assert.strictEqual(new Set(all).size, all.length, word);
+  }
+});
+
+// --- 받아쓰기 보스 ---
+const school = (text, id = 'my1') => ({ id, name: '1급', text });
+const week = school('맑은 하늘\n바람이 붑니다.\n친구와 함께 놀아요.\n학교\n숙제를 했어요.\n나무\n꽃이 피었습니다.\n안녕하세요?\n넓은 바다\n강아지');
+const many = (list, check, marks = {}) => { for (let i = 0; i < 80; i++) check(myBossPlan(list, marks, seeded(i + 1))); };
+test('받아쓰기 보스도 여덟 문제이고, 마지막은 듣고 쓰기다', () => {
+  many(week, ({ steps, power }) => {
+    assert.strictEqual(steps.length, 8);
+    assert.strictEqual(steps[7].kind, 'write');
+    assert.strictEqual(new Set(steps.map((s) => s.item.id)).size, 8);
+    assert.strictEqual(power, steps.reduce((sum, s) => sum + s.hit, 0));
+    assert.ok(new Set(steps.map((s) => s.kind)).size >= 3, steps.map((s) => s.kind).join());
+  });
+});
+test('받아쓰기 보스는 듣고 쓰기를 두 번 넘게 낸다', () => {
+  many(week, ({ steps }) => {
+    const writes = steps.filter((s) => s.kind === 'write').length;
+    assert.ok(writes >= 2 && writes <= 4, String(writes));
+  });
+});
+test('받아쓰기 보스는 낱말에 맞는 문제만 낸다', () => {
+  many(week, ({ steps }) => steps.forEach(({ kind, item, level }) => {
+    assert.ok(level.items.some((i) => i.id === item.id));
+    if (kind === 'choose') {
+      assert.ok(item.wrong.length >= 1 && item.wrong.length <= 2 && !item.wrong.includes(item.word), item.word);
+      if (item.sentence) assert.strictEqual(item.sentence.split(item.word).length, 2, '빈칸은 한 군데다');
+    }
+    if (kind === 'build') assert.ok(item.parts.length === 1 && item.parts[0].length > 1, item.word);
+    if (kind === 'order') assert.ok(item.word.split(' ').length > 2, item.word);
+    assert.ok(['choose', 'build', 'order', 'hear', 'write'].includes(kind), kind);
+  }));
+});
+test('같은 말이 두 번 든 문장은 빈칸이 헷갈리지 않는 자리에 난다', () => {
+  many(school('학교 학교 앞 꽃이'), ({ steps }) => steps.filter((s) => s.kind === 'choose').forEach(({ item }) => assert.notStrictEqual(item.word, '학교')));
+});
+test('낱말이 적어도 보스를 만날 수 있고, 같은 낱말은 다른 문제로 나온다', () => {
+  for (const [text, least] of [['물', 1], ['학교', 2], ['학교\n숙제', 4], ['apple', 2], ['ㄱ', 1], ['가 나 다 라 마 바 사 아 자 차 카 타', 1]]) {
+    many(school(text), ({ steps }) => {
+      assert.ok(steps.length >= least && steps.length <= 8, `${text} ${steps.length}`);
+      assert.strictEqual(steps[steps.length - 1].kind, 'write');
+      const seen = steps.map((s) => s.item.id + s.kind);
+      assert.strictEqual(new Set(seen).size, seen.length, seen.join());
+    });
+  }
+});
+test('긴 문장은 보스 앞에서 통째로 쓰게 하지 않는다', () => {
+  const long = '우리 가족은 주말에 바다로 놀러 갔습니다.';
+  many(school(`${long}\n학교\n숙제\n꽃이 피었습니다.`), ({ steps }) => steps.filter((s) => s.kind === 'write').forEach((s) => assert.notStrictEqual(s.item.word, long)));
+});
+test('연습이나 시험에서 어려워한 낱말은 받아쓰기 보스에 꼭 나온다', () => {
+  const marks = { 'my1-exam': { 강아지: { at: 1, hard: true }, 학교: { at: 1, hard: false } }, 'my1-practice': { 나무: { at: 1, hard: true } } };
+  many(week, ({ steps }) => ['강아지', '나무'].forEach((w) => assert.ok(steps.some((s) => s.item.id === w), w)), marks);
+});
+test('받아쓰기마다 다른 보스가 나온다', () => {
+  const lists = FOES.map((_, i) => ({ id: `my${i}` }));
+  for (const list of lists) list.foe = pickFoe(lists, {}).id;
+  assert.strictEqual(new Set(lists.map((l) => l.foe)).size, FOES.length);
+  assert.ok(FOES.includes(pickFoe(lists, {})), '다 쓰면 처음부터 다시 나온다');
+});
+test('아직 친구가 아닌 보스부터 나온다', () => {
+  assert.strictEqual(pickFoe([], { [FOES[0].id]: 1 }), FOES[1]);
+});
+test('보스 번호와 그림은 다른 보스나 스티커와 겹치지 않는다', () => {
+  const everyone = [...BOSSES, ...FOES];
+  assert.strictEqual(new Set(everyone.map((b) => b.id)).size, everyone.length);
+  assert.strictEqual(new Set([...everyone.map((b) => b.pic), ...ALL_STICKERS]).size, everyone.length + ALL_STICKERS.length);
+  assert.ok(FOES.every((b) => BOARDS[b.board] && b.hello && b.bye && b.name));
+});
+test('낱말을 모두 바꾸면 새 받아쓰기로 보고, 조금 고치면 그대로 둔다', () => {
+  assert.strictEqual(allNew('하늘\n바다', '하늘\n바다\n산'), false);
+  assert.strictEqual(allNew('하늘\n바다', '1. 학교\n2. 숙제'), true);
+});
+test('들은 말 고르기도 한 번에 맞히면 별을 더 준다', () => assert.deepStrictEqual([starsFor('hear'), starsFor('hear', { missed: true })], [2, 1]));
 
 // --- 인터넷 없이 열기 ---
 test('담아 둘 파일에 화면을 여는 데 필요한 파일이 다 있다', () => {

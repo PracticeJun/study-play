@@ -9,12 +9,15 @@ import { createPuzzle } from './puzzle.js';
 import { createColoring, PICTURES } from './coloring.js';
 import { cheer, effects } from './cheer.js';
 import { createBoard, STICKERS, BOARDS, boardOf } from './stickers.js';
-import { BOSSES, bossOf, bossPlan, learned, nextStop } from './ladder.js';
+import {
+  BOSSES, FOES, WRITING, LONGEST_HEARD, bossOf, bossPlan, myBossPlan, pickFoe, learned, nextStop,
+} from './ladder.js';
+import { misspell } from './spell.js';
 import { gameWords, gridWords } from './games.js';
 import { createMemory, createBalloons, createWordSearch } from './play.js';
 import { keepOffline } from './offline.js';
 import { readStore, addKid, removeKid, currentKid, nextName, nextFace, FACES, MOST_KIDS } from './kids.js';
-import { parseList, listLevel, packList, unpackList, cleanName } from './lists.js';
+import { parseList, listLevel, packList, unpackList, cleanName, allNew } from './lists.js';
 
 const app = document.getElementById('app');
 const KEY = 'study-play';
@@ -136,7 +139,7 @@ function home() {
           h('span', { class: 'name' }, level.name, saved.last === level.id && h('span', { class: 'last' }, '지난번')),
           level.lang === 'en' ? h('span', { class: 'sample' }, level.sample) : cells([...level.sample])),
         climb(level)))),
-        bossCard(bossOf(saved.lang, group))))),
+        groupBoss(bossOf(saved.lang, group))))),
     h('div', { class: 'settings' },
       h('button', { class: 'sound', onclick: toggleSound }, store.sound ? '박수 소리 끄기' : '박수 소리 켜기'),
       store.kids.length < 2 && h('button', { class: 'sound', onclick: () => editKid() }, '아이마다 따로 기록하기'),
@@ -155,11 +158,12 @@ function climb(level) {
   const count = learned(level, saved.levels[level.id]), all = level.items.length;
   return h('span', { class: 'climb', role: 'img', 'aria-label': `낱말 ${all}개 가운데 ${count}개를 했어요`, style: `--done:${(count / all) * 100}%` });
 }
-const bossCard = (boss) => h('li', {}, h('button', { class: 'level', 'data-level': 'boss', onclick: () => meetBoss(boss) },
+const bossCard = (boss, label, won, onclick) => h('button', { class: 'level', 'data-level': 'boss', onclick },
   h('span', { class: 'num emoji' }, boss.pic),
   h('span', { class: 'body' },
-    h('span', { class: 'name' }, boss.final ? '끝판왕' : '보스', saved.bosses[boss.id] && h('span', { class: 'last' }, '👑 이겼어요')),
-    h('span', { class: 'foe-name' }, boss.name))));
+    h('span', { class: 'name' }, label, won && h('span', { class: 'last' }, '👑 이겼어요')),
+    h('span', { class: 'foe-name' }, boss.name)));
+const groupBoss = (boss) => h('li', {}, bossCard(boss, boss.final ? '끝판왕' : '보스', saved.bosses[boss.id], () => meetBoss(boss)));
 
 // ---------- 아이 고르기 ----------
 function useKid(kid) {
@@ -236,13 +240,23 @@ function myLists() {
       h('button', { class: 'level', 'data-level': 'my', onclick: () => openList(list) },
         h('span', { class: 'num', 'aria-hidden': 'true' }, '가'),
         h('span', { class: 'body' },
-          h('span', { class: 'name' }, list.name, String(saved.last).startsWith(`${list.id}-`) && h('span', { class: 'last' }, '지난번')),
+          h('span', { class: 'name' }, `${list.won ? '👑 ' : ''}${list.name}`, String(saved.last).startsWith(`${list.id}-`) && h('span', { class: 'last' }, '지난번')),
           h('span', { class: 'few' }, parseList(list.text).items.map((i) => i.word).join(' / '))))))) : '',
     h('button', { class: 'add', onclick: () => editList() }, `+ ${NEW_LIST}`));
 }
 
+/** 이 받아쓰기의 보스. 처음 만날 때 정해서 적어 둔다. */
+function foeOf(list) {
+  if (!FOES.some((f) => f.id === list.foe)) { list.foe = pickFoe(saved.lists, saved.bosses).id; save(); }
+  return FOES.find((f) => f.id === list.foe);
+}
+/** 보스가 보기로 낼 틀린 글씨에 나오는 글자들 */
+const wrongLetters = (items) => items.flatMap((i) => i.parts.flatMap((p) => Object.values(misspell(p, i.lang)).flat())).join('');
+
 function openList(list) {
   const { items } = parseList(list.text);
+  const foe = foeOf(list);
+  fontsReady(wrongLetters(items), 'ko'); // 인터넷이 끊겨도 보기 글씨가 같은 모양으로 나오게 미리 받아 둔다
   const note = h('div', { class: 'note' });
   const erase = button('지우기', () => {
     if (erase.dataset.sure) {
@@ -260,6 +274,7 @@ function openList(list) {
     h('div', { class: 'row' },
       button('보고 쓰기 연습', () => startRound(listLevel(list, 'practice'))),
       button('듣고 쓰기 시험', () => startRound(listLevel(list, 'exam')), 'go')),
+    bossCard(foe, '받아쓰기 보스', list.won, () => meetBoss(foe, list)),
     note,
     h('div', { class: 'row' }, button('고치기', () => editList(list), 'plain'),
       button('링크로 보내기', () => sendList(list, note), 'plain'), erase)));
@@ -283,6 +298,7 @@ function editList(list) {
   };
   const done = button('저장하기', () => {
     const next = { id: list?.id ?? newListId(), name: cleanName(name.value) || name.placeholder, text: text.value };
+    if (list && allNew(list.text, next.text)) { delete list.foe; delete list.won; }
     if (list) Object.assign(list, next); else saved.lists.push(next);
     save();
     openList(list ?? next);
@@ -350,7 +366,7 @@ function stickerBoard(page) {
   const count = stickerCount(saved.stars, STICKERS.length);
   const left = starsToNext(saved.stars, STICKERS.length);
   const at = page ?? boardOf(Math.max(0, count - 1));
-  const friends = BOSSES.filter((b) => b.board === at && saved.bosses[b.id]);
+  const friends = [...BOSSES, ...FOES].filter((b) => b.board === at && saved.bosses[b.id]);
   const empty = !friends.length && (count === 0 || boardOf(count - 1) < at);
   show(null, freeTop('처음으로', home), h('div', { class: 'stage' },
     h('div', { class: 'tabs boards' }, BOARDS.map((b, i) => h('button', { class: 'tab', 'aria-pressed': String(i === at), onclick: () => stickerBoard(i) }, b.name))),
@@ -364,7 +380,7 @@ function stickerBoard(page) {
 async function lettersReady(items) {
   const here = screen;
   await Promise.all(['ko', 'en'].map((lang) => {
-    const text = items.filter((i) => i.lang === lang).map((i) => i.word).join('');
+    const text = items.filter((i) => i.lang === lang).flatMap((i) => [i.word, ...(i.wrong ?? [])]).join('');
     return text && fontsReady(text, lang);
   }));
   return here === screen;
@@ -531,23 +547,24 @@ const STEPS = {
 
   // 흩어진 글자로 낱말 만들기
   build({ level, item, stage, next, reward, markHard }) {
-    const letters = [...item.word];
-    const others = level.items.filter((i) => i !== item).flatMap((i) => [...i.word]).filter((c) => !letters.includes(c));
+    const letters = [...partsOf(item)[0]];
+    const others = level.items.filter((i) => i !== item && i.lang === item.lang).flatMap((i) => [...partsOf(i).join('')]).filter((c) => !letters.includes(c));
     arrange({ stage, item, answer: letters, extra: shuffle(others).slice(0, 2), text: item.word, guide: '글자를 순서대로 눌러요', next, reward, markHard });
   },
 
   // 들은 문장 순서대로 놓기
   order({ item, stage, next, reward, markHard }) {
-    arrange({ stage, item, answer: item.sentence.split(' '), extra: [], text: item.sentence, guide: '들은 순서대로 눌러요', next, reward, markHard, words: true });
+    const text = item.sentence ?? item.word;
+    arrange({ stage, item, answer: text.split(' '), extra: [], text, guide: '들은 순서대로 눌러요', next, reward, markHard, words: true });
   },
 
   // 바르게 쓴 글자 고르기
-  choose({ item, stage, next, onward = '써 볼래요', ...rest }) {
+  choose({ item, stage, next, onward = '써 볼래요', hint, ...rest }) {
     const sound = item.sentence ?? item.word;
     quiz({
       ...rest, item, stage, next, sound,
-      top: [emoji(item.pic), item.sentence ? blankSentence(item) : '', meaning(item)],
-      hint: item.sentence ? '빈칸에 바르게 쓴 것을 골라요' : '바르게 쓴 것을 골라요',
+      top: [picture(item), item.sentence ? blankSentence(item) : '', meaning(item)],
+      hint: hint ? hint : item.sentence ? '빈칸에 바르게 쓴 것을 골라요' : '바르게 쓴 것을 골라요',
       options: [item.word, ...item.wrong].map((word) => ({ label: word, right: word === item.word })),
       // 설명은 아이가 읽을 만큼 두고, 직접 넘긴다
       explain: item.tip && (() => stage.replaceChildren(emoji(item.pic), h('p', { class: 'sentence' }, item.sentence),
@@ -569,6 +586,15 @@ const STEPS = {
     quiz({
       ...rest, item, sound: item.sentence, top: [emoji(item.pic), blankSentence(item), meaning(item)], hint: '들은 말을 골라요',
       options: [item, ...others(level, item, 2)].map((i) => ({ label: i.word, right: i === item })),
+    });
+  },
+
+  // 그림 없이 듣기만 하고 고르기. 직접 넣은 받아쓰기에 쓴다.
+  hear({ level, item, ...rest }) {
+    const short = level.items.filter((i) => i !== item && i.lang === item.lang && i.word.length <= LONGEST_HEARD);
+    quiz({
+      ...rest, item, sound: item.word, top: [], hint: '들은 말을 골라요',
+      options: [item, ...shuffle(short).slice(0, 2)].map((i) => ({ label: i.word, right: i === item })),
     });
   },
 
@@ -594,6 +620,8 @@ const STEPS = {
 const others = (level, item, count) =>
   shuffle(level.items.filter((i) => i.word !== item.word && i.pic !== item.pic)).slice(0, count);
 
+// 한글 여섯 글자보다 넓으면 글씨를 줄인다
+const isLong = (label) => [...label].reduce((sum, c) => sum + (/[가-힣]/.test(c) ? 1 : 0.6), 0) > 6;
 /** 보기에서 고르기. 틀리면 그 보기만 지우고 다시 고른다. */
 function quiz({ stage, item, sound, top, hint, options, drawn = false, explain, next, reward, markHard }) {
   let missed = false;
@@ -618,7 +646,7 @@ function quiz({ stage, item, sound, top, hint, options, drawn = false, explain, 
     if (here === screen) next();
   };
   stage.append(...top, guide,
-    h('div', { class: `options ${drawn ? 'drawn' : ''}` }, shuffle(options).map(({ label, name, right }) =>
+    h('div', { class: `options ${drawn ? 'drawn' : options.some((o) => isLong(o.label)) ? 'long' : ''}` }, shuffle(options).map(({ label, name, right }) =>
       h('button', { class: 'option', 'aria-label': name, onclick: (e) => pick(e, right) }, label))),
     listen(sound, item.lang));
   say(sound, item.lang);
@@ -683,17 +711,18 @@ function arrange({ stage, item, answer, extra, text, guide: hint, next, reward, 
     draw();
   }
   draw();
-  stage.append(emoji(item.pic), meaning(item), slots, guide, h('div', { class: 'row' }, buttons),
+  stage.append(picture(item), meaning(item), slots, guide, h('div', { class: 'row' }, buttons),
     h('div', { class: 'row' }, listen(text, item.lang), button('하나 빼기', undo)));
   say(text, item.lang);
 }
 
 function finish({ level, items, mine, hard, earned, stickersBefore }) {
   const fresh = STICKERS.slice(stickersBefore, stickerCount(saved.stars, STICKERS.length));
-  const list = saved.lists.find((l) => listLevel(l, 'practice').id === level.id);
+  const list = saved.lists.find((l) => ['practice', 'exam'].some((mode) => listLevel(l, mode).id === level.id));
+  const tested = list && listLevel(list, 'exam').id === level.id; // 시험까지 보면 보스를 만난다
   const stop = !list && nextStop(LEVELS, level);
-  const boss = BOSSES.includes(stop) && stop;
-  const up = list ? listLevel(list, 'exam') : !boss && hard.size === 0 && stop;
+  const boss = tested ? foeOf(list) : BOSSES.includes(stop) && stop;
+  const up = list ? !tested && listLevel(list, 'exam') : !boss && hard.size === 0 && stop;
   show(level, h('div', { class: 'stage' },
     h('h1', {}, '오늘 내가 쓴 낱말'),
     h('ul', { class: 'mine pop' }, items.map((i) => h('li', {}, emoji(i.pic ?? '✏️', ''), mine.has(i) ? written(i, mine.get(i)) : printed(i)))),
@@ -701,7 +730,7 @@ function finish({ level, items, mine, hard, earned, stickersBefore }) {
     fresh.length ? h('div', { class: 'row gift' }, emoji(fresh.join(''), 'pic small pop'), h('p', {}, '새 스티커가 나왔어요!')) : '',
     h('div', { class: 'row' },
       fresh.length ? button('스티커 붙이기', () => stickerBoard(), 'go') : '',
-      boss && button(`${boss.pic} 보스 도전`, () => meetBoss(boss), fresh.length ? '' : 'go'),
+      boss && button(`${boss.pic} 보스 도전`, () => meetBoss(boss, list), fresh.length ? '' : 'go'),
       button('🎈 놀이하기', playground, fresh.length || boss ? '' : 'go'),
       button('한 판 더', () => startRound(level)),
       up && button(list ? '듣고 쓰기 시험' : `${up.num}단계 해보기`, () => startRound(up)),
@@ -711,21 +740,23 @@ function finish({ level, items, mine, hard, earned, stickersBefore }) {
 }
 
 // ---------- 보스 ----------
-function meetBoss(boss) {
-  show({ num: 'boss', lang: boss.lang }, freeTop('처음으로', home), h('div', { class: 'stage' },
+/** list 를 주면 그 받아쓰기로 문제를 낸다 */
+function meetBoss(boss, list) {
+  show({ num: 'boss', lang: boss.lang }, list ? freeTop('받아쓰기로', () => openList(list)) : freeTop('처음으로', home), h('div', { class: 'stage' },
     h('p', { class: 'bubble' }, boss.hello), emoji(boss.pic, 'pic foe'),
     h('h1', { class: 'title' }, boss.name),
     h('p', {}, '맞히면 보스의 힘이 줄어요. 틀려도 괜찮아요!'),
-    button('도전하기', () => fightBoss(boss), 'go')));
+    button('도전하기', () => fightBoss(boss, list), 'go')));
   say(boss.hello);
 }
 
-async function fightBoss(boss) {
-  const levels = LEVELS.filter((l) => l.lang === boss.lang && l.group === boss.group);
-  const { steps, power } = bossPlan(levels, saved.levels);
+async function fightBoss(boss, list) {
+  const { steps, power } = list ? myBossPlan(list, saved.levels)
+    : bossPlan(LEVELS.filter((l) => l.lang === boss.lang && l.group === boss.group), saved.levels);
   if (!(await lettersReady(steps.map((s) => s.item)))) return;
   const stickersBefore = stickerCount(saved.stars, STICKERS.length);
   let at = -1, left = power, earned = 0, paid = true, hard = false;
+  const missed = new Set();
   const foe = emoji(boss.pic, 'foe'), taunt = h('p', { class: 'bubble taunt', hidden: true }, '히히, 다시 해 봐!');
   const gauge = h('div', { class: 'power', role: 'img' });
   const drawPower = () => {
@@ -748,50 +779,58 @@ async function fightBoss(boss) {
   }
   function markHard() {
     hard = true;
-    if (['trace', 'write'].includes(steps[at].kind)) return;
+    if (WRITING.includes(steps[at].kind)) return;
     taunt.hidden = false;
     replay(taunt, 'pop');
   }
   function next() {
     reward();
     if (at >= 0) {
-      const { level, item } = steps[at];
-      saved.levels[level.id] = { ...saved.levels[level.id], [item.id]: { at: Date.now(), hard } };
-      save();
+      const { level, item, kind } = steps[at];
+      if (hard) missed.add(item.id);
+      // 받아쓰기는 고르기만 맞힌 것을 시험 본 것으로 치지 않는다
+      if (!list || WRITING.includes(kind) || hard) {
+        saved.levels[level.id] = { ...saved.levels[level.id], [item.id]: { at: Date.now(), hard: missed.has(item.id) } };
+        save();
+      }
     }
     const step = steps[++at];
-    if (!step) return beatBoss({ boss, earned, stickersBefore });
+    if (!step) return beatBoss({ boss, list, missed: [...missed], earned, stickersBefore });
     paid = hard = false;
     taunt.hidden = true;
     drawPower();
     const stage = h('div', { class: 'stage playing' });
-    show({ num: 'boss', lang: boss.lang },
+    show({ num: 'boss', lang: step.item.lang },
       h('div', { class: 'top' }, h('button', { class: 'quit', onclick: home }, '그만하기'), gauge, foe, taunt), stage);
-    STEPS[step.kind]({ level: step.level, item: step.item, stage, next, reward, markHard, keep() {}, onward: '다음' });
+    STEPS[step.kind]({ level: step.level, item: step.item, stage, next, reward, markHard, keep() {}, onward: '다음', hint: list && '받아쓰기에 나온 것을 골라요' });
   }
   next();
 }
 
-function beatBoss({ boss, earned, stickersBefore }) {
-  const first = !saved.bosses[boss.id];
+function beatBoss({ boss, list, missed, earned, stickersBefore }) {
+  const friend = !saved.bosses[boss.id];
+  const first = list ? !list.won : friend;
   const bonus = first ? 10 : 3;
   saved.bosses[boss.id] = (saved.bosses[boss.id] ?? 0) + 1;
   saved.stars += bonus;
+  if (list) list.won = true;
   save();
   const fresh = STICKERS.slice(stickersBefore, stickerCount(saved.stars, STICKERS.length));
-  const up = nextStop(LEVELS, boss);
+  const up = !list && nextStop(LEVELS, boss);
   show({ num: 'boss', lang: boss.lang }, h('div', { class: 'stage' },
     h('p', { class: 'bubble' }, boss.bye),
     h('div', { class: 'beaten pop' }, emoji('👑', 'crown'), emoji(boss.pic, 'pic')),
     h('h1', { class: 'title' }, boss.final ? '끝판왕을 이겼어요!' : '보스를 이겼어요!'),
-    h('p', { class: 'guide' }, first ? `${boss.name}, 이제 내 친구예요` : '또 이겼어요'),
+    h('p', { class: 'guide' }, friend ? `${boss.name}, 이제 내 친구예요` : '또 이겼어요'),
     h('p', {}, `별 ${earned + bonus}개를 모았어요`),
+    list && missed.length ? h('p', { class: 'again' }, h('small', {}, '한 번 더 볼 낱말'), missed.map((word) => h('span', {}, word))) : '',
     fresh.length ? h('div', { class: 'row gift' }, emoji(fresh.join(''), 'pic small pop'), h('p', {}, '새 스티커가 나왔어요!')) : '',
     h('div', { class: 'row' },
-      first && button('스티커판에서 만나기', () => stickerBoard(boss.board), 'go'),
+      friend && button('스티커판에서 만나기', () => stickerBoard(boss.board), 'go'),
+      list && button('받아쓰기로', () => openList(list), friend ? '' : 'go'),
       up && button(`${up.num}단계 해보기`, () => startRound(up), first ? '' : 'go'),
-      button('또 도전하기', () => meetBoss(boss)),
-      button('처음으로', home))));
+      button('또 도전하기', () => meetBoss(boss, list)),
+      !list && button('처음으로', home))));
   cheer('finale');
   setTimeout(() => say(boss.bye), 900);
 }
@@ -921,7 +960,7 @@ if (!receiveList()) start();
 // 고치는 동안 옛 파일이 나오지 않게, 인터넷에 올린 주소에서만 담아 둔다
 if (location.protocol === 'https:') {
   keepOffline({
-    myText: JSON.stringify(store.kids),
+    myText: JSON.stringify(store.kids) + store.kids.map((k) => k.lists.map((l) => wrongLetters(parseList(l.text).items))).flat().join(''),
     onUpdate() { outdated = true; if (app.querySelector('.home, .who')) home(); },
   }).catch(() => { /* 담지 못해도 인터넷이 있으면 그대로 쓸 수 있다 */ });
 }

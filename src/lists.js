@@ -41,6 +41,12 @@ export const listLevel = (list, mode) => ({
   id: `${list.id}-${mode}`, num: 'my', name: list.name, lang: 'ko', steps: STEPS[mode], items: parseList(list.text).items,
 });
 
+/** 고치면서 낱말을 모두 바꿨는지. 그러면 새 받아쓰기로 보고 보스도 새로 만난다. */
+export function allNew(before, after) {
+  const old = new Set(parseList(before).items.map((i) => i.id));
+  return !parseList(after).items.some((i) => old.has(i.id));
+}
+
 /** 링크에 담을 글자로 바꾼다. 주소의 # 뒤에 붙여서 인터넷 서버로는 가지 않는다. */
 export function packList({ name, text }) {
   const bytes = new TextEncoder().encode(JSON.stringify([name, text]));

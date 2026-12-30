@@ -21,12 +21,15 @@ export async function keepOffline({ onUpdate, myText }) {
   if (!sw) return;
   const first = !sw.controller;
   if (!first) sw.addEventListener('controllerchange', onUpdate, { once: true });
-  await sw.register('sw.js');
+  const app = await sw.register('sw.js');
+  // 앱을 닫지 않고 두었다가 돌아와도 새 버전을 찾아본다
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) app.update().catch(() => { /* 인터넷이 없다 */ }); });
   await sw.ready;
   if (first && !sw.controller) await new Promise((done) => sw.addEventListener('controllerchange', done, { once: true }));
+  if (first) sw.addEventListener('controllerchange', onUpdate, { once: true });
   if (navigator.connection?.saveData) return;
   const list = document.querySelector('link[rel="stylesheet"][href*="fonts.googleapis.com"]').href;
-  const [css, ...sources] = await Promise.all([list, 'src/app.js', 'src/levels.js', 'src/cheer.js', 'src/coloring.js']
+  const [css, ...sources] = await Promise.all([list, 'src/app.js', 'src/levels.js', 'src/ladder.js', 'src/play.js', 'src/cheer.js', 'src/coloring.js']
     .map(async (url) => (await fetch(url)).text()));
   await Promise.all(fontFiles(css, sources.join('') + myText).map((url) => fetch(url)));
 }

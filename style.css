@@ -230,6 +230,12 @@ input, textarea { width: 100%; font: 22px/1.5 'Gowun Dodum', 'Andika', 'Noto San
 .taunt::after { left: auto; right: 14px; bottom: auto; top: -11px; border-width: 0 11px 12px; border-color: transparent transparent var(--paper); }
 .beaten { position: relative; padding-top: 34px; }
 .beaten .crown { position: absolute; left: 50%; top: 0; transform: translateX(-50%); font-size: 58px; }
+.options.long { width: 100%; }
+.long .option { font-size: 26px; max-width: 100%; word-break: keep-all; overflow-wrap: anywhere; }
+.again { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 10px; font-family: var(--write); font-size: 22px; }
+.again small { width: 100%; font-family: var(--talk); font-size: 18px; }
+.again span { background: var(--paper); padding: 4px 12px; border-radius: 8px; max-width: 100%; overflow-wrap: anywhere; }
+.stage > .level { max-width: 420px; }
 .options.drawn { display: grid; grid-template-columns: 1fr 1fr; }
 .drawn .option { min-width: 0; width: min(36vw, 150px); padding: 8px; font-family: var(--emoji); font-size: clamp(50px, 16vw, 72px); line-height: 1.15; }
 
@@ -309,6 +315,7 @@ input, textarea { width: 100%; font: 22px/1.5 'Gowun Dodum', 'Andika', 'Noto San
   .meaning { font-size: 21px; }
   .btn { min-height: 52px; padding: 8px 20px; font-size: 22px; }
   .option { font-size: 34px; padding: 5px 24px; }
+  .long .option { font-size: 24px; padding: 8px 18px; }
   .mine { gap: 6px; }
   .mine .cell { --size: min(38px, calc((100vw - 94px) / var(--n) + 1px)); }
   .mine .line { height: 36px; }
