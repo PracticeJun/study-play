@@ -29,7 +29,7 @@ export async function keepOffline({ onUpdate, myText }) {
   if (first) sw.addEventListener('controllerchange', onUpdate, { once: true });
   if (navigator.connection?.saveData) return;
   const list = document.querySelector('link[rel="stylesheet"][href*="fonts.googleapis.com"]').href;
-  const [css, ...sources] = await Promise.all([list, 'src/app.js', 'src/levels.js', 'src/ladder.js', 'src/play.js', 'src/cheer.js', 'src/coloring.js']
+  const [css, ...sources] = await Promise.all([list, 'src/app.js', 'src/levels.js', 'src/ladder.js', 'src/play.js', 'src/dots.js', 'src/cheer.js', 'src/coloring.js']
     .map(async (url) => (await fetch(url)).text()));
   await Promise.all(fontFiles(css, sources.join('') + myText).map((url) => fetch(url)));
 }

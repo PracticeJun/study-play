@@ -14,6 +14,12 @@ export const BOSSES = [
 ];
 export const bossOf = (lang, group) => BOSSES.find((b) => b.lang === lang && b.group === group);
 
+/** 이긴 보스는 두 번 더 세져서 돌아온다. 왕관은 센 정도마다 하나씩, 세 개까지 */
+export const MOST_CROWNS = 3;
+export const crownsOf = (kid, id) => kid.crowns[id] ?? (kid.bosses[id] ? 1 : 0);
+export const stageName = (boss, stage) => ['', '화난 ', '무적의 '][stage] + boss.name;
+export const stageHello = (boss, stage) => [boss.hello, '이번에는 안 봐준다! 더 세져서 돌아왔다!', '크하하! 이게 내 마지막 힘이다!'][stage];
+
 /** 직접 넣은 받아쓰기의 보스. 받아쓰기마다 다른 보스가 나온다. */
 export const FOES = [
   { id: 'my-1', lang: 'ko', pic: '🦝', name: '글자 도둑 너구리', board: 0, hello: '히히! 받아쓰기 글자를 내가 바꿔 놨지!', bye: '들켰네! 글자를 돌려줄게!' },
@@ -45,17 +51,22 @@ export function nextStop(all, from) {
 const QUESTIONS = 8;
 export const WRITING = ['trace', 'write'];
 
-function kindsFor({ level, item }) {
-  if (!item.sentence) return ['find', 'name', item.wrong && 'choose', [...item.word].length > 1 && 'build'].filter(Boolean);
-  return [item.wrong ? 'choose' : 'fill', item.sentence.split(' ').length > 2 && 'order', level.steps.includes('write') && 'write'].filter(Boolean);
+function kindsFor({ level, item }, tough) {
+  const letters = [...item.word].length > 1 && 'build', order = item.sentence?.split(' ').length > 2 && 'order';
+  if (tough) return (item.sentence ? [item.wrong ? 'choose' : 'fill', order] : [item.wrong && 'choose', letters]).filter(Boolean);
+  if (!item.sentence) return ['find', 'name', item.wrong && 'choose', letters].filter(Boolean);
+  return [item.wrong ? 'choose' : 'fill', order, level.steps.includes('write') && 'write'].filter(Boolean);
 }
+/** 낱말에 틀린 보기가 없으면 헷갈리는 글씨를 만들어 붙인다 */
+const withWrong = (item, random) => (item.wrong || item.sentence ? item : chooseFrom({ ...item, parts: [item.word] }, random) ?? item);
 
-/** 배운 낱말로 문제 여덟 개를 낸다. 맞히면 1, 글씨를 쓰면 2씩 보스의 힘이 준다. */
-export function bossPlan(levels, saved, random = Math.random) {
+/** 배운 낱말로 문제 여덟 개를 낸다. 맞히면 1, 글씨를 쓰면 2씩 보스의 힘이 준다. stage 가 1, 2 면 더 세진 보스다. */
+export function bossPlan(levels, saved, stage = 0, random = Math.random) {
   const all = shuffle(levels.flatMap((level) => level.items.map((item) => ({ level, item }))), random);
   const rank = ({ level, item }) => { const p = saved[level.id]?.[item.id]; return p ? (p.hard ? 0 : 1) : 2; };
-  const chosen = shuffle([0, 1, 2].flatMap((r) => all.filter((q) => rank(q) === r)).slice(0, QUESTIONS), random);
-  const count = {};
+  const pick = (many) => shuffle([0, 1, 2].flatMap((r) => all.filter((q) => rank(q) === r)).slice(0, many), random);
+  if (stage) return toughPlan(pick(stage > 1 ? 10 : QUESTIONS).map((q) => ({ ...q, item: withWrong(q.item, random) })), stage, random);
+  const chosen = pick(QUESTIONS), count = {};
   const steps = chosen.map((q, i) => {
     const kind = i === QUESTIONS - 1
       ? WRITING.find((k) => q.level.steps.includes(k))
@@ -65,6 +76,19 @@ export function bossPlan(levels, saved, random = Math.random) {
   });
   return withPower(steps);
 }
+/** 더 세진 보스. 그림이 답을 알려 주는 문제는 빼고, 듣고 쓰기를 늘린다. 무적의 보스는 한 문제 걸러 쓴다. */
+function toughPlan(chosen, stage, random) {
+  const count = {};
+  const other = (q, kinds) => { const kind = rarest(kinds, count); count[kind] = (count[kind] ?? 0) + 1; return { ...q, kind }; };
+  if (stage === 1) return withPower(chosen.map((q, i) => other(q, i === chosen.length - 1 ? ['write'] : [...kindsFor(q, true), 'write'])));
+  const only = chosen.filter((q) => !kindsFor(q, true).length); // 쓰기밖에 낼 것이 없는 낱말
+  const order = [...only, ...chosen.filter((q) => !only.includes(q))], half = order.length / 2;
+  const writes = shuffle(order.slice(0, half), random), rest = order.slice(half);
+  return withPower(rest.flatMap((q, i) => [other(q, kindsFor(q, true).length ? kindsFor(q, true) : ['name']), { ...writes[i], kind: 'write' }]));
+}
+/** 문제에 나올 낱말 가운데 아직 배우지 않은 것 */
+export const unseen = (steps, saved) => steps.filter(({ level, item }) => !saved[level.id]?.[item.id]).map((s) => s.item);
+
 /** 덜 나온 종류부터 골라서 골고루 섞는다 */
 const rarest = (kinds, count) => kinds.reduce((a, b) => ((count[b] ?? 0) < (count[a] ?? 0) ? b : a));
 function withPower(list) {

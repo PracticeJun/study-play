@@ -1,7 +1,7 @@
-// 놀이 화면: 짝 맞추기, 풍선 터뜨리기, 낱말 찾기. 규칙은 games.js 에 있다.
+// 놀이 화면: 짝 맞추기, 풍선 터뜨리기, 낱말 찾기, 줄 잇기, 점 잇기. 규칙은 games.js 와 dots.js 에 있다.
 import { h, emoji, replay, wait } from './dom.js';
 import { makeCards, balloonLabels, makeGrid, lineBetween } from './games.js';
-import { shuffle } from './logic.js';
+import { shuffle, makeTiles } from './logic.js';
 import { say } from './speech.js';
 
 /** 글자가 칸을 넘지 않게 폭을 알려 준다. 영어는 글자 폭이 좁다. */
@@ -152,4 +152,157 @@ export function createWordSearch({ items, size, slanted, showWords, fillers, onF
     release();
   });
   return h('div', { class: 'searching' }, board, list);
+}
+
+/** 왼쪽과 오른쪽에서 짝을 찾아 줄을 긋는다. 긋거나 차례로 눌러도 된다. pairs 를 each 개씩 나누어 낸다. */
+export function createLines({ pairs, each, onMatch, onDone }) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 100 100');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  const board = h('div', { class: 'lines' });
+  const paints = shuffle(['#D5304A', '#1C74D4', '#2F9E5B', '#7A45D6', '#E07A1F']);
+  let start = 0, ends = [], from = null, picked = null, joined = 0, trail = null;
+
+  const make = (pair, side, n) => {
+    const { pic, text, lang } = pair[side];
+    const el = h('button', { class: `end ${side}`, 'data-n': n, 'aria-label': text ?? pair.item.word, onclick: (e) => { if (e.detail === 0) tap(end); } },
+      pic && emoji(pic, ''), text && h('span', { style: wide(text, lang) }, text));
+    const end = { el, pair, side };
+    return end;
+  };
+  function round() {
+    const now = pairs.slice(start, start + each);
+    const right = makeTiles(now, []); // 왼쪽과 다른 차례로 섞는다
+    const left = now.map((p, n) => make(p, 'left', n)), other = right.map((p, n) => make(p, 'right', n));
+    ends = [...left, ...other];
+    joined = 0;
+    from = picked = trail = null;
+    svg.replaceChildren();
+    board.style.setProperty('--rows', now.length);
+    board.replaceChildren(svg, ...now.flatMap((_, n) => [left[n].el, other[n].el]));
+  }
+  const spot = (x, y) => { const r = board.getBoundingClientRect(); return [((x - r.left) / r.width) * 100, ((y - r.top) / r.height) * 100]; };
+  const edge = ({ el, side }) => { const r = el.getBoundingClientRect(); return spot(side === 'left' ? r.right : r.left, r.top + r.height / 2); };
+  function draw(line, [x1, y1], [x2, y2]) { Object.entries({ x1, y1, x2, y2 }).forEach(([k, v]) => line.setAttribute(k, v)); }
+  function newLine() {
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    line.setAttribute('stroke', paints[joined % paints.length]);
+    svg.append(line);
+    return line;
+  }
+  const under = (e) => ends.find(({ el }) => {
+    const r = el.getBoundingClientRect(), slack = 6;
+    return !el.disabled && e.clientX > r.left - slack && e.clientX < r.right + slack && e.clientY > r.top - slack && e.clientY < r.bottom + slack;
+  });
+  const read = ({ pair, side }) => say(pair[side].say ?? pair.item.word, pair[side].lang);
+  const pick = (end) => { picked?.el.classList.remove('now'); picked = end; end?.el.classList.add('now'); };
+
+  async function join(a, b) {
+    pick(null);
+    if (a.pair !== b.pair) {
+      replay(a.el, 'shake');
+      replay(b.el, 'shake');
+      return read(b); // 잘못 이은 것이 무엇인지 들려준다
+    }
+    const line = newLine();
+    draw(line, edge(a), edge(b));
+    for (const { el } of [a, b]) { el.disabled = true; el.style.setProperty('--mine', line.getAttribute('stroke')); replay(el, 'pop'); }
+    joined++;
+    onMatch(a.pair.item);
+    say(a.pair.item.word, a.pair.item.lang);
+    if (joined < ends.length / 2) return;
+    await wait(1300);
+    if (!board.isConnected) return;
+    start += each;
+    if (start < pairs.length) round(); else onDone();
+  }
+  function tap(end) {
+    if (picked && picked.side !== end.side) return join(picked, end);
+    pick(picked === end ? null : end);
+    read(end);
+  }
+  board.addEventListener('pointerdown', (e) => {
+    from = under(e) ?? null;
+    if (from) try { board.setPointerCapture(e.pointerId); } catch { /* 이미 끝난 터치 */ }
+  });
+  board.addEventListener('pointermove', (e) => {
+    if (!from) return;
+    if (!trail) {
+      if (under(e) === from) return;
+      trail = newLine();
+      trail.classList.add('trail');
+      pick(from);
+      read(from);
+    }
+    draw(trail, edge(from), spot(e.clientX, e.clientY));
+  });
+  const release = (e) => {
+    const a = from, drawn = trail;
+    from = trail = null;
+    drawn?.remove();
+    if (!a || e.type === 'pointercancel') return pick(null);
+    const b = under(e);
+    if (!drawn) return tap(a);
+    if (b && b.side !== a.side) return join(a, b);
+    pick(null);
+  };
+  board.addEventListener('pointerup', release);
+  board.addEventListener('pointercancel', release);
+  round();
+  return board;
+}
+
+/** 글자 차례대로 점을 누르거나 그어서 그림을 만든다. strip 이면 글자 차례를 위에 보여 준다. */
+export function createDots({ shape, labels, lang, strip, onDone }) {
+  const { points } = shape;
+  const at = (list) => list.map(([x, y]) => `${x},${y}`).join(' ');
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 100 100');
+  svg.innerHTML = '<polygon fill="none" points=""/><polyline fill="none" points=""/>';
+  const [fill, line] = svg.children;
+  const dots = points.map(([x, y], i) => h('button', { class: 'dot', style: `left:${x}%; top:${y}%`, onclick: (e) => { if (e.detail === 0) touch(i); } }, labels[i]));
+  const board = h('div', { class: 'dots' }, svg, dots);
+  const order = h('div', { class: 'order', 'aria-hidden': 'true' }, strip && labels.map((l) => h('span', {}, l)));
+  let next = 0, down = false;
+
+  const mark = () => [...order.children].forEach((el, i) => { el.className = i < next ? 'past' : i === next ? 'now' : ''; });
+  async function join() {
+    dots[next].classList.remove('hint');
+    dots[next].classList.add('on');
+    say(labels[next], lang);
+    next++;
+    line.setAttribute('points', at(points.slice(0, next)));
+    mark();
+    if (next < points.length) return;
+    fill.setAttribute('points', at(points));
+    fill.setAttribute('fill', shape.paint);
+    board.classList.add('done');
+    board.append(emoji(shape.pic, 'made pop'));
+    await wait(700);
+    if (board.isConnected) onDone();
+  }
+  function touch(i) {
+    if (next === points.length) return;
+    if (i === next) return join();
+    if (i < next) return;
+    replay(dots[i], 'miss');
+    dots[next].classList.add('hint'); // 어디인지 알려 준다
+    say(labels[next], lang);
+  }
+  const near = (e) => {
+    const r = board.getBoundingClientRect();
+    const far = points.map(([x, y]) => Math.hypot(e.clientX - r.left - (x / 100) * r.width, e.clientY - r.top - (y / 100) * r.height));
+    const i = far.indexOf(Math.min(...far));
+    return far[i] < r.width * 0.075 ? i : -1;
+  };
+  board.addEventListener('pointerdown', (e) => {
+    down = true;
+    try { board.setPointerCapture(e.pointerId); } catch { /* 이미 끝난 터치 */ }
+    const i = near(e);
+    if (i >= 0) touch(i);
+  });
+  board.addEventListener('pointermove', (e) => { if (down && next < points.length && near(e) === next) join(); });
+  for (const type of ['pointerup', 'pointercancel']) board.addEventListener(type, () => { down = false; });
+  mark();
+  return h('div', { class: 'dotting' }, order, board);
 }

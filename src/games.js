@@ -87,3 +87,26 @@ export function lineBetween(from, to, size, slanted) {
   }
   return line;
 }
+
+/**
+ * 줄 잇기의 짝. kind 는 word(그림과 낱말), half(낱말의 앞쪽과 뒤쪽), ko(영어와 우리말 뜻).
+ * 어느 쪽이든 같은 것이 둘이면 답이 헷갈리므로 뺀다.
+ */
+export function linePairs(items, kind, count) {
+  const out = [], seen = new Set();
+  for (const item of items) {
+    const letters = [...item.word], cut = Math.ceil(letters.length / 2), front = letters.slice(0, cut).join(''), back = letters.slice(cut).join('');
+    const pair = {
+      word: { left: { pic: item.pic, lang: item.lang }, right: { text: item.word, lang: item.lang } },
+      half: back && { left: { pic: item.pic, text: front, lang: item.lang }, right: { text: back, say: back, lang: item.lang } },
+      ko: item.ko && { left: { text: item.word, lang: item.lang }, right: { text: item.ko, say: item.ko, lang: 'ko' } },
+    }[kind];
+    if (!pair) continue;
+    const keys = ['left', 'right'].flatMap((side) => [pair[side].pic, pair[side].text].filter(Boolean).map((v) => side + v));
+    if (keys.some((k) => seen.has(k))) continue;
+    keys.forEach((k) => seen.add(k));
+    out.push({ item, ...pair });
+    if (out.length === count) break;
+  }
+  return out;
+}

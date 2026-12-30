@@ -228,8 +228,18 @@ input, textarea { width: 100%; font: 22px/1.5 'Gowun Dodum', 'Andika', 'Noto San
 .taunt { position: absolute; right: 0; top: calc(100% + 10px); z-index: 5; font-size: 20px; padding: 8px 14px; }
 .taunt[hidden] { display: none; }
 .taunt::after { left: auto; right: 14px; bottom: auto; top: -11px; border-width: 0 11px 12px; border-color: transparent transparent var(--paper); }
+/* 이긴 보스는 더 세져서 돌아온다 */
+.stage1 { filter: drop-shadow(0 0 5px #FF6B2C) drop-shadow(0 0 10px #FF6B2C); }
+.stage2 { filter: drop-shadow(0 0 5px #D5304A) drop-shadow(0 0 14px #4B2E83); }
+.secrets { width: min(100%, 560px); display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.secret { display: flex; align-items: center; gap: 10px; min-height: 64px; background: var(--paper); border-radius: 12px; padding: 6px 12px; text-align: left; }
+.secret.whole { grid-column: 1 / -1; }
+.secret .emoji { font-size: 38px; }
+.secret b { display: block; font-family: var(--write); font-weight: 400; font-size: 25px; line-height: 1.2; }
+.secret small { font-size: 17px; }
+.ghost, .slot.ghost { color: #8E9BB5; }
 .beaten { position: relative; padding-top: 34px; }
-.beaten .crown { position: absolute; left: 50%; top: 0; transform: translateX(-50%); font-size: 58px; }
+.beaten .crown { white-space: nowrap; position: absolute; left: 50%; top: 0; transform: translateX(-50%); font-size: 58px; }
 .options.long { width: 100%; }
 .long .option { font-size: 26px; max-width: 100%; word-break: keep-all; overflow-wrap: anywhere; }
 .again { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 10px; font-family: var(--write); font-size: 22px; }
@@ -243,13 +253,44 @@ input, textarea { width: 100%; font: 22px/1.5 'Gowun Dodum', 'Andika', 'Noto San
 .yard { display: grid; gap: 14px; }
 .yard .tabs { margin: 0; }
 .toys { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
-.toy { min-height: 128px; background: var(--paper); border-radius: 18px; font-size: 23px; display: grid; place-content: center; justify-items: center; gap: 6px; }
-.toy .emoji { font-size: 58px; }
+.toy { min-height: 102px; background: var(--paper); border-radius: 18px; font-size: 23px; display: grid; place-content: center; justify-items: center; gap: 6px; }
+.toy .emoji { font-size: 50px; }
 .toy:active, .card:active { transform: translateY(2px); }
 .btn.size { width: min(100%, 250px); display: grid; justify-items: center; }
 .row .btn.size { width: 148px; }
 .btn small { font-size: 17px; }
 .preview { max-width: 60vw; max-height: 24vh; border: 4px solid var(--ink); }
+
+/* 줄 잇기 */
+.lines { position: relative; display: grid; grid-template-columns: 1fr 1fr; column-gap: 26%; row-gap: 10px; width: min(100%, 560px); touch-action: none; }
+.lines svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.lines line { stroke-width: 8; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.lines .trail { opacity: .55; }
+.end { container-type: inline-size; height: min(88px, calc(60vh / var(--rows))); display: flex; align-items: center; justify-content: center; gap: 6px; overflow: hidden; background: var(--paper); border: 4px solid var(--line); border-radius: 14px; touch-action: none; }
+.end .emoji { font-size: min(52px, calc(44vh / var(--rows))); }
+.end span { font-family: var(--write); font-size: 20px; font-size: min(34px, calc(86cqw / var(--len))); white-space: nowrap; }
+.end .emoji:not(:last-child) { font-size: min(40px, calc(40vh / var(--rows))); }
+.end .emoji + span { font-size: min(30px, calc(52cqw / var(--len))); }
+.end.now { border-color: var(--ink); background: #FFF6C9; }
+.end:disabled { border-color: var(--mine); }
+
+/* 점 잇기 */
+.dotting { display: grid; justify-items: center; gap: 10px; width: 100%; }
+.dots { position: relative; width: min(100%, 58vh, 520px); aspect-ratio: 1; background: var(--paper); border: 4px solid var(--ink); touch-action: none; }
+.dots svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.dots polyline { stroke: #1C74D4; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.dots polygon { stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
+.dot { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; border: 3px solid var(--ink); background: var(--paper); font-size: 20px; line-height: 1; touch-action: none; }
+.dot.on { background: #1C74D4; color: #fff; }
+.dot.hint { background: #FFC61A; transform: scale(1.25); }
+.dot.miss { animation: miss .3s; }
+@keyframes miss { 50% { background: #F2A0A8; } }
+.dots.done .dot, .dots.done polyline { visibility: hidden; }
+.made { position: absolute; inset: 0; display: grid; place-items: center; font-size: min(34vw, 26vh); }
+.order { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 8px; font-size: 22px; min-height: 30px; }
+.order span { color: #5B6785; }
+.order .past { color: var(--guide); }
+.order .now { color: var(--on-crayon); background: #FFC61A; border-radius: 6px; padding: 0 6px; }
 
 /* 짝 맞추기 */
 .memory { display: grid; grid-template-columns: repeat(var(--cols), 1fr); gap: 8px; width: min(100%, calc(66vh * var(--cols) / var(--rows)), 560px); }

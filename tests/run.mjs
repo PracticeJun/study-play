@@ -9,8 +9,9 @@ import { parseList, listLevel, packList, unpackList, allNew } from '../src/lists
 import { fontFiles } from '../src/offline.js';
 import { readStore, addKid, removeKid, currentKid, nextName, nextFace } from '../src/kids.js';
 import { misspell } from '../src/spell.js';
-import { BOSSES, FOES, bossOf, learned, bossPlan, myBossPlan, pickFoe, nextStop } from '../src/ladder.js';
-import { gameWords, makeCards, balloonLabels, gridWords, makeGrid, lineBetween } from '../src/games.js';
+import { BOSSES, FOES, bossOf, learned, bossPlan, myBossPlan, pickFoe, nextStop, crownsOf, stageName, unseen } from '../src/ladder.js';
+import { gameWords, makeCards, balloonLabels, gridWords, makeGrid, lineBetween, linePairs } from '../src/games.js';
+import { DOTS, dotLabels } from '../src/dots.js';
 import { BOARDS, STICKERS as ALL_STICKERS, boardOf } from '../src/stickers.js';
 import { appFiles, stampOf, readStamp } from '../tools/stamp.mjs';
 
@@ -651,6 +652,91 @@ test('낱말을 모두 바꾸면 새 받아쓰기로 보고, 조금 고치면 �
   assert.strictEqual(allNew('하늘\n바다', '1. 학교\n2. 숙제'), true);
 });
 test('들은 말 고르기도 한 번에 맞히면 별을 더 준다', () => assert.deepStrictEqual([starsFor('hear'), starsFor('hear', { missed: true })], [2, 1]));
+
+// --- 더 세진 보스 ---
+const strong = (stage, check) => BOSSES.forEach((boss) => {
+  const levels = ladder(boss.lang).filter((l) => l.group === boss.group);
+  for (let i = 0; i < 40; i++) check(bossPlan(levels, {}, stage, seeded(i + 1)), boss);
+});
+test('화난 보스는 그림으로 답을 알려 주는 문제를 내지 않고, 듣고 쓰기를 더 낸다', () => {
+  strong(1, ({ steps, power }, boss) => {
+    const kinds = steps.map((s) => s.kind);
+    assert.strictEqual(steps.length, 8);
+    assert.ok(!kinds.includes('find') && !kinds.includes('name') && !kinds.includes('trace'), kinds.join());
+    assert.ok(kinds.filter((k) => k === 'write').length >= 2 && new Set(kinds).size >= 3, boss.id + kinds.join());
+    assert.strictEqual(power, steps.reduce((sum, s) => sum + s.hit, 0));
+  });
+});
+test('무적의 보스는 열 문제이고 절반이 듣고 쓰기다', () => {
+  strong(2, ({ steps }) => {
+    assert.strictEqual(steps.length, 10);
+    assert.strictEqual(steps.filter((s) => s.kind === 'write').length, 5);
+    assert.strictEqual(steps[9].kind, 'write');
+    assert.strictEqual(new Set(steps.map((s) => s.item.id)).size, 10);
+  });
+});
+test('더 세진 보스의 고르기에는 바른 글씨가 하나만 있다', () => {
+  for (const stage of [1, 2]) strong(stage, ({ steps }) => steps.filter((s) => s.kind === 'choose').forEach(({ item }) => {
+    assert.ok(item.wrong.length && !item.wrong.includes(item.word), item.word);
+  }));
+});
+test('왕관은 세 개까지이고, 전에 이긴 보스는 하나를 가지고 시작한다', () => {
+  const kid = currentKid(readStore('{"kids":[{"id":1,"bosses":{"ko-1":4}}]}'));
+  assert.deepStrictEqual(kid.crowns, {});
+  assert.deepStrictEqual([crownsOf(kid, 'ko-1'), crownsOf(kid, 'ko-2')], [1, 0]);
+  kid.crowns['ko-1'] = 3;
+  assert.strictEqual(crownsOf(kid, 'ko-1'), 3);
+});
+test('세질수록 이름이 달라진다', () => {
+  assert.strictEqual(new Set([0, 1, 2].map((s) => stageName(BOSSES[0], s))).size, 3);
+  assert.strictEqual(stageName(BOSSES[0], 0), BOSSES[0].name);
+});
+test('아직 배우지 않은 낱말을 알려 준다', () => {
+  const [a, b] = ladder('en')[0].items, level = ladder('en')[0];
+  const steps = [{ level, item: a }, { level, item: b }];
+  assert.deepStrictEqual(unseen(steps, { [level.id]: { [a.id]: { at: 1 } } }), [b]);
+  assert.strictEqual(unseen(steps, {}).length, 2);
+});
+
+// --- 줄 잇기와 점 잇기 ---
+const plain = (lang) => ladder(lang).flatMap((l) => l.items).filter((i) => !i.sentence);
+test('줄 잇기는 이을 짝이 하나뿐이다', () => {
+  for (const [lang, kind] of [['ko', 'word'], ['ko', 'half'], ['en', 'word'], ['en', 'ko']]) for (let i = 0; i < 40; i++) {
+    const pairs = linePairs(shuffle(plain(lang), seeded(i + 1)), kind, 10);
+    assert.strictEqual(pairs.length, 10, lang + kind);
+    for (const side of ['left', 'right']) {
+      const seen = pairs.map((p) => (p[side].pic ?? '') + (p[side].text ?? ''));
+      assert.strictEqual(new Set(seen).size, 10, seen.join());
+    }
+  }
+});
+test('반쪽을 이으면 낱말이 된다', () => {
+  for (const { item, left, right } of linePairs(plain('ko'), 'half', 30)) {
+    assert.strictEqual(left.text + right.text, item.word);
+    assert.ok(left.text && right.text);
+  }
+});
+test('영어는 우리말 뜻과 잇는다', () => {
+  for (const { item, left, right } of linePairs(plain('en'), 'ko', 30)) assert.deepStrictEqual([left.text, right.text], [item.word, item.ko]);
+});
+test('점 잇기 그림은 손가락으로 누를 만큼 점이 떨어져 있다', () => {
+  assert.ok(DOTS.length >= 8);
+  for (const { pic, points } of DOTS) {
+    assert.ok(points.length >= 8 && points.length <= 14, pic + points.length);
+    points.forEach(([x, y], i) => {
+      assert.ok(x >= 5 && x <= 95 && y >= 5 && y <= 95, pic + i);
+      points.slice(i + 1).forEach(([a, b], k) => assert.ok(Math.hypot(a - x, b - y) >= 13.5, `${pic} ${i}-${i + 1 + k}`));
+    });
+  }
+});
+test('점에는 가나다나 ABC가 차례대로 붙는다', () => {
+  assert.strictEqual(dotLabels(4, 'ko', false).join(''), '가나다라');
+  assert.strictEqual(dotLabels(4, 'en', false).join(''), 'ABCD');
+  for (let i = 0; i < 40; i++) for (const [lang, all] of [['ko', '가나다라마바사아자차카타파하'], ['en', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ']]) {
+    const got = dotLabels(12, lang, true, seeded(i + 1)).join('');
+    assert.ok(got.length === 12 && all.includes(got), got);
+  }
+});
 
 // --- 인터넷 없이 열기 ---
 test('담아 둘 파일에 화면을 여는 데 필요한 파일이 다 있다', () => {
